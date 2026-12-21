@@ -1,6 +1,7 @@
 {
   "name": "city-builder",
   "version": "1.0.0",
+  "packageManager": "pnpm@12.30.1",
   "description": "A browser-based pixel city builder game. Build roads, housing, parks, shops, forests and farms pixel-by-pixel and watch your creation slowly come to life with an animated population.",
   "scripts": {
     "test": "vitest run",
