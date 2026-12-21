@@ -10,6 +10,8 @@ Hosted at: https://tom-draper.github.io/city-builder/
 
 ## Drawing
 
+You start with a blank canvas. If you would rather begin with something, pick a template: a seaside town or a random landscape. Both are also in the menu.
+
 Every pixel is yours: nothing is tidied, joined up or decorated for you. A pixel has a colour, which is only for looks, and a material, which decides how the city treats it. A pink road is still a road.
 
 - **Land:** grass, tree, flowers, water, sand, soil

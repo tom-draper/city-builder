@@ -236,6 +236,33 @@ button:disabled {
     clip-path: var(--notch);
 }
 
+#templates {
+    margin-bottom: 12px;
+    padding: 10px;
+    background: var(--cobalt);
+    clip-path: var(--notch);
+    text-align: center;
+    pointer-events: auto;
+}
+
+#template-list {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+#template-list .swatch:hover {
+    background: var(--cobalt-light);
+}
+
+#template-list canvas {
+    width: 160px;
+    max-width: 38vw;
+    height: auto;
+    image-rendering: auto;
+}
+
 .box {
     display: flex;
     align-items: stretch;

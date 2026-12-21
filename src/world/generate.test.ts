@@ -5,7 +5,7 @@ import { Layout } from "./layout";
 import { World, WORLD_H, WORLD_W } from "./world";
 
 describe("maps", () => {
-    it("starts with a town people can live in and drive around", () => {
+    it("draws a town people can live in and drive around", () => {
         const world = new World();
         world.load(generateTown(WORLD_W, WORLD_H));
         const layout = new Layout(world);
