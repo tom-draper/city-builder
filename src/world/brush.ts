@@ -1,15 +1,16 @@
+import { similar } from "./cell";
 import type { World } from "./world";
 
 export type Point = { x: number; y: number };
 
-/** Top-left tile of a square brush centred on a tile. */
+/** Top-left cell of a square brush centred on a cell. */
 export function brushOrigin(p: Point, size: number): Point {
     const offset = Math.floor((size - 1) / 2);
     return { x: p.x - offset, y: p.y - offset };
 }
 
-/** Tiles covered by dragging a square brush in a straight line, with no gaps. */
-export function strokeTiles(world: World, from: Point, to: Point, size: number): Set<number> {
+/** Cells covered by dragging a square brush in a straight line, with no gaps. */
+export function strokeCells(world: World, from: Point, to: Point, size: number): Set<number> {
     const out = new Set<number>();
     const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), 1);
     for (let s = 0; s <= steps; s++) {
@@ -27,7 +28,7 @@ export function strokeTiles(world: World, from: Point, to: Point, size: number):
     return out;
 }
 
-export function rectTiles(world: World, a: Point, b: Point): Set<number> {
+export function rectCells(world: World, a: Point, b: Point): Set<number> {
     const out = new Set<number>();
     const x1 = Math.min(world.w - 1, Math.max(a.x, b.x));
     const y1 = Math.min(world.h - 1, Math.max(a.y, b.y));
@@ -37,17 +38,17 @@ export function rectTiles(world: World, a: Point, b: Point): Set<number> {
     return out;
 }
 
-/** The connected region of same-type tiles. Uses an explicit stack, so any map size is safe. */
-export function fillTiles(world: World, start: Point): Set<number> {
+/** The connected region of matching pixels. Uses an explicit stack, so any map size is safe. */
+export function fillCells(world: World, start: Point): Set<number> {
     const out = new Set<number>();
     if (!world.inside(start.x, start.y)) return out;
-    const { w, h, tiles } = world;
+    const { w, h, cells } = world;
     const first = start.y * w + start.x;
-    const target = tiles[first];
+    const target = cells[first];
     const stack = [first];
     out.add(first);
     const visit = (i: number) => {
-        if (tiles[i] === target && !out.has(i)) {
+        if (!out.has(i) && similar(cells[i], target)) {
             out.add(i);
             stack.push(i);
         }

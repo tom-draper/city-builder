@@ -1,164 +1,300 @@
+import { type Drawing, drawing, type Paints } from "./buildings";
+import { cell, type Cell, parseColour, speckle } from "./cell";
+import { M } from "./materials";
 import { fractalNoise, hash } from "./random";
-import { T } from "./tiles";
-import { World } from "./world";
 
-/** A random landscape of coast, meadow and woodland, ready to build on. */
-export function generateLandscape(w: number, h: number, seed: number): Uint8Array {
-    const world = new World(w, h);
-    const angle = hash(seed, 1, 5) * Math.PI * 2;
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const slope = ((x / w - 0.5) * Math.cos(angle) + (y / h - 0.5) * Math.sin(angle)) * 0.55;
-            world.set(x, y, terrain(x, y, seed, fractalNoise(x / 30, y / 30, seed) + slope + 0.08));
+const colour = (material: number, value: string): Cell => cell(material, parseColour(value));
+
+const GRASS = colour(M.Grass, "#7cc04b");
+const MEADOW = colour(M.Grass, "#8fce5c");
+const SAND = colour(M.Sand, "#f1dc9c");
+const WET_SAND = colour(M.Sand, "#e5cb84");
+const SEA = ["#5cb3ec", "#3d9be0", "#2f86cf", "#2470b5"].map((c) => colour(M.Water, c));
+const TAR = colour(M.Road, "#4b4e57");
+const LINE = colour(M.Road, "#f4f1e4");
+const STRIPE = colour(M.Crossing, "#f4f1e4");
+const GAP = colour(M.Crossing, "#4b4e57");
+const PAVING = colour(M.Path, "#d3cab6");
+const GRAVEL = colour(M.Path, "#e4dccb");
+const LAMP = colour(M.Lamp, "#ffe08a");
+const HEDGE = colour(M.Hedge, "#3b7a34");
+const FENCE = colour(M.Fence, "#c79c64");
+const RUNWAY = colour(M.Runway, "#5d6068");
+const RUNWAY_LINE = colour(M.Runway, "#f4f1e4");
+const JETTY = colour(M.Jetty, "#a9794c");
+const JETTY_DARK = colour(M.Jetty, "#8d6239");
+
+const TREES = [
+    ["#57a94f", "#3f9447", "#2f7d3b", "#23632f"],
+    ["#4d9a52", "#2f7d3b", "#23632f", "#1b4d2a"],
+    ["#8bb04a", "#6d9a3a", "#55802f", "#3f6526"],
+].map((set) => set.map((c) => colour(M.Tree, c)));
+const PETALS = ["#f2c230", "#e8505b", "#f59ac0", "#ffffff", "#a06cd5"].map((c) => colour(M.Flower, c));
+
+const ROOFS = ["#c04a3a", "#a9563b", "#5f6f8f", "#8a5a3c", "#d08a3a", "#4f8a78", "#7c6a8c"];
+const WALLS = ["#f0e4c8", "#ffffff", "#e9d3b0", "#d99c7c", "#cfdadd", "#f2c9b0"];
+const DOORS = ["#6b3f28", "#2f6f9f", "#b0372f", "#2f7d4b", "#c98a22"];
+
+/** A drawing in progress, with the few tools a hand would use. */
+class Sheet {
+    readonly cells: Uint32Array;
+
+    constructor(readonly w: number, readonly h: number) {
+        this.cells = new Uint32Array(w * h);
+    }
+
+    get(x: number, y: number): Cell {
+        return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.cells[y * this.w + x] : 0;
+    }
+
+    material(x: number, y: number): number {
+        return this.get(x, y) >>> 24;
+    }
+
+    dot(x: number, y: number, c: Cell): void {
+        if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.cells[y * this.w + x] = c;
+    }
+
+    box(x: number, y: number, w: number, h: number, c: Cell, rough = false): void {
+        for (let ty = y; ty < y + h; ty++) {
+            for (let tx = x; tx < x + w; tx++) this.dot(tx, ty, rough ? speckle(c, tx, ty) : c);
         }
     }
-    return world.tiles;
-}
 
-function terrain(x: number, y: number, seed: number, height: number): number {
-    if (height < 0.4) return T.Water;
-    if (height < 0.445) return T.Sand;
-    const wood = fractalNoise(x / 17, y / 17, seed + 50);
-    return wood > 0.57 && height > 0.48 ? T.Forest : T.Grass;
-}
-
-type Block = "houses" | "centre" | "park";
-
-/** The seaside town that greets first-time visitors. */
-export function generateTown(w: number, h: number): Uint8Array {
-    const world = new World(w, h);
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const shore = (x / w) * 0.75 + (1 - y / h) * 0.75;
-            world.set(x, y, terrain(x, y, 12, 0.1 + shore * 0.62 + (fractalNoise(x / 22, y / 22, 12) - 0.5) * 0.42));
-        }
+    outline(x: number, y: number, w: number, h: number, c: Cell): void {
+        this.box(x, y, w, 1, c);
+        this.box(x, y + h - 1, w, 1, c);
+        this.box(x, y, 1, h, c);
+        this.box(x + w - 1, y, 1, h, c);
     }
 
-    const across = [28, 50, 72];
-    const down = [54, 76, 98, 120, 142];
-    const plan: Block[][] = [
-        ["houses", "houses", "park", "houses"],
-        ["houses", "centre", "centre", "houses"],
-    ];
-    plan.forEach((row, r) => {
-        row.forEach((kind, c) => block(world, down[c] + 2, across[r] + 2, down[c + 1] - down[c] - 2, across[r + 1] - across[r] - 2, kind, r * 8 + c));
-    });
-
-    // Streets, then the roads that lead out of town.
-    for (const y of across) world.rect(down[0], y, down[4] - down[0] + 2, 2, T.Road);
-    for (const x of down) world.rect(x, across[0], 2, across[2] - across[0] + 2, T.Road);
-    world.rect(0, across[1], w, 2, T.Road);
-    world.rect(down[2], 0, 2, h, T.Road);
-    world.rect(down[4], across[2], w - down[4], 2, T.Road);
-
-    // Lakeside row south of town.
-    for (let x = down[2] + 5; x < down[4] - 2; x += 5) {
-        for (const y of [across[2] + 4]) if (dry(world, x - 1, y - 1, 5, 5)) house(world, x, y, hash(x, y, 7));
-    }
-
-    farm(world, 152, 54);
-    airport(world, 146, 14);
-    harbour(world);
-    return world.tiles;
-}
-
-function dry(world: World, x: number, y: number, w: number, h: number): boolean {
-    for (let ty = y; ty < y + h; ty++) {
-        for (let tx = x; tx < x + w; tx++) {
-            const t = world.at(tx, ty);
-            if (t !== T.Grass && t !== T.Forest) return false;
-        }
-    }
-    return true;
-}
-
-function house(world: World, x: number, y: number, r: number): void {
-    world.rect(x - 1, y - 1, 5, 4, T.Grass);
-    world.rect(x, y, r < 0.45 ? 3 : 2, 2, T.House);
-}
-
-function block(world: World, x: number, y: number, w: number, h: number, kind: Block, seed: number): void {
-    world.rect(x, y, w, h, T.Path);
-    world.rect(x + 1, y + 1, w - 2, h - 2, kind === "centre" ? T.Path : T.Grass);
-    if (kind === "houses") {
-        const rows = [y + 1, y + 7, y + h - 9, y + h - 3];
-        rows.forEach((ry, r) => {
-            for (let k = 0; k < 4; k++) {
-                const hx = x + 2 + k * 4 + (k > 1 ? 1 : 0);
-                house(world, hx, ry + (r === 0 ? 1 : 0), hash(hx, ry, seed));
-                if (hash(hx, ry, seed + 9) < 0.3) world.set(hx + 1, ry + 3, T.Forest);
+    /** A round tree, lit from the top left. Only ever grows on open grass. */
+    tree(x: number, y: number, r: number): void {
+        const set = TREES[Math.floor(hash(x, y, 31) * 2.4)];
+        const reach = Math.ceil(r);
+        for (let dy = -reach; dy <= reach; dy++) {
+            for (let dx = -reach; dx <= reach; dx++) {
+                const d = Math.hypot(dx, dy);
+                if (d > r + hash(x + dx, y + dy, 32) * 0.5) continue;
+                const under = this.material(x + dx, y + dy);
+                if (under !== M.Grass && under !== M.Tree) continue;
+                const light = (dx + dy) / (r * 2 + 1) + (hash(x + dx, y + dy, 33) - 0.5) * 0.45;
+                this.dot(x + dx, y + dy, set[light < -0.3 ? 0 : light < 0.1 ? 1 : light < 0.45 ? 2 : 3]);
             }
+        }
+    }
+
+    flowers(x: number, y: number, w: number, h: number, density = 0.5): void {
+        for (let ty = y; ty < y + h; ty++) {
+            for (let tx = x; tx < x + w; tx++) {
+                if (this.material(tx, ty) !== M.Grass || hash(tx, ty, 41) > density) continue;
+                this.dot(tx, ty, PETALS[Math.floor(hash(tx, ty, 42) * PETALS.length)]);
+            }
+        }
+    }
+
+    /** Puts a building down by its bottom left corner and joins its door to the path below. */
+    build(name: Drawing, x: number, bottom: number, paints: Partial<Paints> = {}, pathTo = 0): void {
+        const some = (list: string[], salt: number) => list[Math.floor(hash(x, bottom, salt) * list.length)];
+        const d = drawing(name, { roof: some(ROOFS, 51), wall: some(WALLS, 52), door: some(DOORS, 53), ...paints });
+        const top = bottom - d.h + 1;
+        d.cells.forEach((c, i) => {
+            if (c) this.dot(x + (i % d.w), top + Math.floor(i / d.w), c);
         });
-        world.rect(x + 1, y + 5, w - 2, 1, T.Hedge);
-        world.rect(x + 1, y + h - 5, w - 2, 1, T.Hedge);
-        world.rect(x + 9, y, 1, h, T.Path);
-        world.rect(x, y + 10, w, 1, T.Path);
-    } else if (kind === "park") {
-        for (let ty = y + 2; ty < y + h - 2; ty++) {
-            for (let tx = x + 2; tx < x + w - 2; tx++) {
-                const pond = Math.hypot((tx - x - 13) / 4.4, (ty - y - 13) / 3.4);
-                if (pond < 1) world.set(tx, ty, T.Water);
-                else if (pond > 1.5 && fractalNoise(tx / 5, ty / 5, 77) > 0.6) world.set(tx, ty, T.Forest);
+        if (d.door >= 0) {
+            for (let y = bottom + 1; y < pathTo; y++) this.dot(x + d.door, y, speckle(GRAVEL, x + d.door, y));
+        }
+    }
+}
+
+function ground(s: Sheet, seed: number, water: (x: number, y: number) => number): void {
+    for (let y = 0; y < s.h; y++) {
+        for (let x = 0; x < s.w; x++) {
+            const depth = water(x, y);
+            const wobble = (hash(x, y, seed + 9) - 0.5) * 0.02;
+            let c: Cell;
+            if (depth > 0) c = SEA[Math.min(3, Math.floor((depth + wobble) * 14))] ?? SEA[0];
+            else if (depth > -0.035) c = WET_SAND;
+            else if (depth > -0.085) c = SAND;
+            else c = fractalNoise(x / 26, y / 26, seed + 20) + wobble * 4 > 0.55 ? MEADOW : GRASS;
+            s.dot(x, y, c >>> 24 === M.Water ? c : speckle(c, x, y));
+        }
+    }
+}
+
+function forest(s: Sheet, seed: number, threshold: number): void {
+    for (let y = 1; y < s.h; y += 3) {
+        for (let x = 1; x < s.w; x += 3) {
+            const n = fractalNoise(x / 34, y / 34, seed + 40);
+            const jx = x + Math.floor(hash(x, y, seed + 41) * 3);
+            const jy = y + Math.floor(hash(x, y, seed + 42) * 3);
+            const lone = hash(x, y, seed + 43) < 0.012;
+            if (s.material(jx, jy) === M.Grass && (lone || n + hash(x, y, seed + 44) * 0.08 > threshold)) {
+                s.tree(jx, jy, 1.4 + hash(x, y, seed + 45) * 1.6);
             }
         }
-        for (let k = 0; k < h; k++) world.set(x + 5 + Math.round(Math.sin(k / 4) * 2), y + k, T.Path);
-        for (let k = 0; k < h - 1; k++) {
-            const a = x + 5 + Math.round(Math.sin(k / 4) * 2);
-            const b = x + 5 + Math.round(Math.sin((k + 1) / 4) * 2);
-            if (a !== b) world.set(b, y + k, T.Path);
-        }
-        world.rect(x, y + 6, w, 1, T.Path);
-    } else {
-        const shopTop = seed % 2 === 1;
-        world.rect(x + 2, y + (shopTop ? 1 : h - 5), 6, 4, T.Shop);
-        world.rect(x + 11, y + (shopTop ? 1 : h - 5), 6, 4, T.Shop);
-        for (let k = 0; k < 4; k++) {
-            world.rect(x + 1 + k * 5, y + (shopTop ? 7 : 1), 3, 4, T.Flats);
-            if (k !== 1 || !shopTop) world.rect(x + 1 + k * 5, y + (shopTop ? 14 : 7), 3, 4, T.Flats);
-        }
-        const green = shopTop ? y + 12 : y + 12;
-        world.rect(x + 1, green, w - 2, 1, T.Grass);
-        for (let k = 2; k < w - 2; k += 3) world.set(x + k, green, T.Forest);
     }
 }
 
-function farm(world: World, x: number, y: number): void {
-    world.rect(x - 2, y - 2, 40, 20, T.Grass);
-    world.rect(x, y, 4, 3, T.Farm);
-    world.rect(x + 5, y, 3, 3, T.Farm);
-    for (let k = 0; k < 16; k++) {
-        world.set(x - 1 + k, y - 1, T.Fence);
-        world.set(x - 1 + k, y + 14, T.Fence);
-        world.set(x - 1, y - 1 + k, T.Fence);
-        world.set(x + 14, y - 1 + k, T.Fence);
+/** Empty countryside with water, beaches, meadows and woods. */
+export function generateLandscape(w: number, h: number, seed: number): Uint32Array {
+    const s = new Sheet(w, h);
+    ground(s, seed, (x, y) => fractalNoise(x / 62, y / 62, seed) - 0.6);
+    forest(s, seed, 0.6);
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) if (fractalNoise(x / 12, y / 12, seed + 60) > 0.72) s.flowers(x, y, 1, 1, 0.25);
     }
-    world.rect(x + 17, y - 1, 9, 7, T.Crops);
-    world.rect(x + 27, y - 1, 11, 7, T.Crops);
-    world.rect(x + 17, y + 7, 9, 9, T.Crops);
-    world.rect(x + 27, y + 7, 11, 9, T.Crops);
+    return s.cells;
 }
 
-function airport(world: World, x: number, y: number): void {
-    world.rect(x - 2, y - 2, 44, 16, T.Grass);
-    world.rect(x, y, 40, 4, T.Runway);
-    world.rect(x + 6, y + 6, 6, 4, T.Shop);
-    world.rect(x + 13, y + 6, 5, 4, T.Shop);
-    world.rect(x + 4, y + 11, 16, 1, T.Path);
-    world.rect(x + 1, y + 12, 24, 2, T.Road);
-    world.rect(x + 23, y + 12, 2, 26, T.Road);
-}
+const ROAD_W = 5;
+const ACROSS = [36, 88, 142];
+const DOWN = [72, 146, 226];
 
-/** Fishing huts along the shore, wherever there is a beach with open water beside it. */
-function harbour(world: World): void {
-    let placed = 0;
-    for (let x = 8; x < 90 && placed < 5; x += 3) {
-        for (let y = 4; y < world.h - 6; y++) {
-            const beach = world.at(x, y) === T.Sand && world.at(x + 1, y) === T.Sand;
-            if (!beach || world.at(x, y + 2) !== T.Water || world.at(x, y + 8) !== T.Water) continue;
-            world.rect(x, y, 2, 2, T.Fishing);
-            placed++;
-            x += 9;
-            break;
+function roads(s: Sheet): void {
+    const from = DOWN[0];
+    for (const y of ACROSS) s.box(from - 2, y - 2, s.w - from + 2, ROAD_W + 4, PAVING, true);
+    for (const x of DOWN) s.box(x - 2, 0, ROAD_W + 4, s.h, PAVING, true);
+    for (const y of ACROSS) s.box(from, y, s.w - from, ROAD_W, TAR, true);
+    for (const x of DOWN) s.box(x, 0, ROAD_W, s.h, TAR, true);
+    const mid = ROAD_W >> 1;
+    const inside = (v: number, list: number[], pad: number) => list.some((r) => v >= r - pad && v < r + ROAD_W + pad);
+    for (const y of ACROSS) {
+        for (let x = from + ROAD_W; x < s.w; x++) if (x % 6 < 3 && !inside(x, DOWN, 7)) s.dot(x, y + mid, LINE);
+    }
+    for (const x of DOWN) {
+        for (let y = 0; y < s.h; y++) if (y % 6 < 3 && !inside(y, ACROSS, 7)) s.dot(x + mid, y, LINE);
+    }
+    // Zebra crossings on two arms of every junction.
+    for (const x of DOWN) {
+        for (const y of ACROSS) {
+            for (let k = 0; k < ROAD_W; k++) {
+                s.box(x + ROAD_W + 2, y + k, 3, 1, k % 2 ? GAP : STRIPE);
+                s.box(x + k, y - 5, 1, 3, k % 2 ? GAP : STRIPE);
+            }
         }
     }
+    for (const y of ACROSS) {
+        for (let x = from + 18; x < s.w; x += 24) if (!inside(x, DOWN, 4)) s.dot(x, y - 2, LAMP), s.dot(x + 12, y + ROAD_W + 1, LAMP);
+    }
+    for (const x of DOWN) {
+        for (let y = 12; y < s.h; y += 26) if (!inside(y, ACROSS, 4)) s.dot(x - 2, y, LAMP);
+    }
+}
+
+/** A row of homes with gardens, fronts facing the pavement at `front`. */
+function homes(s: Sheet, x0: number, x1: number, front: number): void {
+    const kinds: [Drawing, number][] = [["cottage", 10], ["house", 12], ["villa", 16]];
+    for (let x = x0; ; ) {
+        const [name, width] = kinds[Math.floor(hash(x, front, 71) * kinds.length)];
+        if (x + width > x1) break;
+        const bottom = front - 4 - Math.floor(hash(x, front, 72) * 2);
+        s.flowers(x, bottom + 1, width, 2, 0.45);
+        s.build(name, x, bottom, {}, front);
+        for (let y = front - 11; y < front - 1; y++) s.dot(x + width + 1, y, speckle(HEDGE, x + width + 1, y));
+        if (hash(x, front, 73) < 0.6) s.tree(x + 3 + Math.floor(hash(x, front, 74) * (width - 5)), front - 19, 2.2);
+        x += width + 3;
+    }
+}
+
+function park(s: Sheet, x: number, y: number, w: number, h: number): void {
+    s.outline(x, y, w, h, HEDGE);
+    const [cx, cy] = [x + w * 0.62, y + h * 0.5];
+    for (let ty = y + 1; ty < y + h - 1; ty++) {
+        for (let tx = x + 1; tx < x + w - 1; tx++) {
+            const d = Math.hypot((tx - cx) / 1.6, ty - cy) + (hash(tx, ty, 81) - 0.5) * 0.8;
+            const c = d < 5.5 ? SEA[d < 3 ? 1 : 0] : d < 8 ? GRAVEL : MEADOW;
+            s.dot(tx, ty, c >>> 24 === M.Water ? c : speckle(c, tx, ty));
+        }
+    }
+    const gate = x + 9;
+    for (let ty = y; ty < y + h; ty++) s.box(gate, ty, 2, 1, PAVING, true);
+    s.box(gate, cy | 0, Math.max(1, cx - 12 - gate), 2, PAVING, true);
+    s.flowers(x + 2, y + 2, 5, h - 4, 0.6);
+    for (const [tx, ty] of [[15, 4], [21, 3], [w - 5, 4], [w - 5, h - 6], [16, h - 5], [w - 14, h - 4]]) s.tree(x + tx, y + ty, 2.6);
+}
+
+function airport(s: Sheet): void {
+    s.box(240, 8, 76, 9, RUNWAY, true);
+    for (let x = 248; x < 308; x++) if (x % 8 < 4) s.dot(x, 12, RUNWAY_LINE);
+    for (const x of [242, 310]) for (let y = 9; y < 16; y += 2) s.box(x, y, 4, 1, RUNWAY_LINE);
+    for (let x = 240; x < 316; x += 9) {
+        s.dot(x, 6, colour(M.Lamp, "#7ae0ff"));
+        s.dot(x, 18, colour(M.Lamp, "#7ae0ff"));
+    }
+    s.build("terminal", 262, 30, { roof: "#7f90a0", wall: "#e9eef0", door: "#2c4a63" }, 34);
+    for (const x of [246, 252, 296, 303, 310]) s.tree(x, 27, 2.3);
+}
+
+function farm(s: Sheet): void {
+    s.build("barn", 238, 166);
+    s.outline(236, 168, 42, 27, FENCE);
+    s.box(246, 168, 3, 1, speckle(GRASS, 0, 0));
+    const rows: [number, number, string, string][] = [
+        [284, 154, "#d9b84a", "#b9973a"],
+        [284, 176, "#9fc13d", "#7f9f30"],
+    ];
+    for (const [x, y, light, dark] of rows) {
+        for (let ty = y; ty < y + 18; ty++) {
+            for (let tx = x; tx < 318; tx++) s.dot(tx, ty, speckle(ty % 3 === 2 ? colour(M.Soil, "#9a6b41") : colour(M.Flower, tx % 5 ? light : dark), tx, ty));
+        }
+    }
+    s.build("house", 262, 164, { roof: "#8a5a3c", wall: "#ffffff" });
+}
+
+/** The city that greets a new visitor. Every pixel of it can be redrawn. */
+export function generateTown(w: number, h: number): Uint32Array {
+    const s = new Sheet(w, h);
+    const shore = (y: number) => 40 + fractalNoise(3, y / 30, 5) * 26 - 13;
+    ground(s, 5, (x, y) => (shore(y) - x) / 110);
+    roads(s);
+    airport(s);
+
+    // Along the coast.
+    s.box(66, 60, 4, 2, PAVING, true);
+    for (const y of [70, 118]) {
+        const end = Math.round(shore(y)) + 6;
+        for (let x = end - 24; x < end; x++) s.box(x, y, 1, 3, x % 3 ? JETTY : JETTY_DARK);
+        s.box(end, y + 1, 70 - end, 1, GRAVEL, true);
+        s.box(end - 24, y - 3, 3, 9, JETTY);
+    }
+
+    // Top left and top middle: homes.
+    homes(s, 83, 142, ACROSS[0] - 2);
+    homes(s, 157, 222, ACROSS[0] - 2);
+
+    // Middle: shops, flats, a church and a park.
+    const row = ACROSS[1] - 2;
+    s.build("shop", 84, row - 2, { roof: "#8d99a6", door: "#d8453e" }, row);
+    s.build("shop", 102, row - 2, { roof: "#a59a88", door: "#2f7d4b" }, row);
+    s.build("shop", 120, row - 2, { roof: "#8d99a6", door: "#c98a22" }, row);
+    homes(s, 83, 142, ACROSS[0] + ROAD_W + 24);
+    s.box(83, ACROSS[0] + ROAD_W + 24, 61, 2, PAVING, true);
+    s.build("tower", 158, row - 3, { roof: "#6f7f90", wall: "#dfe6ea", door: "#2c4a63" }, row);
+    s.build("flats", 174, row - 3, { roof: "#9a8f86", wall: "#d98f6c" }, row);
+    s.build("tower", 192, row - 3, { roof: "#8a7a72", wall: "#f0dcc0", door: "#6b3f28" }, row);
+    s.build("flats", 208, row - 3, { roof: "#7f90a0", wall: "#f0e4c8" }, row);
+    homes(s, 237, 318, row);
+    homes(s, 237, 318, ACROSS[0] + ROAD_W + 22);
+    s.box(237, ACROSS[0] + ROAD_W + 22, 83, 2, PAVING, true);
+
+    // Lower middle.
+    const low = ACROSS[2] - 2;
+    park(s, 157, 100, 66, 38);
+    s.build("church", 88, 116, { roof: "#5f6f8f", wall: "#e6dcc8", door: "#6b3f28" }, 119);
+    s.box(83, 119, 61, 2, PAVING, true);
+    s.build("shop", 118, 116, { roof: "#a59a88", door: "#2f6f9f" }, 119);
+    homes(s, 83, 142, low);
+    homes(s, 237, 318, low);
+    homes(s, 237, 318, 119);
+    s.box(237, 119, 83, 2, PAVING, true);
+
+    // Bottom.
+    homes(s, 83, 142, 178);
+    s.box(83, 178, 61, 2, PAVING, true);
+    homes(s, 157, 222, 178);
+    s.box(157, 178, 67, 2, PAVING, true);
+    farm(s);
+    forest(s, 5, 0.57);
+    return s.cells;
 }

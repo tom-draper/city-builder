@@ -1,16 +1,16 @@
 import type { Strip } from "../world/layout";
 import { between } from "../world/random";
 
-const APPROACH_PX = 900;
-const AIR_SPEED = 95;
+const APPROACH = 170;
+const AIR_SPEED = 20;
 
 type Stage = "landing" | "parked" | "leaving";
 
 export class Plane {
     stage: Stage = "landing";
-    /** Position along the runway axis in pixels, 0 at the end it lands on. */
-    along = -APPROACH_PX;
-    altitude = 90;
+    /** Position along the runway axis in cells, 0 at the end it lands on. */
+    along = -APPROACH;
+    altitude = 20;
     speed = AIR_SPEED;
     done = false;
     readonly colour = Math.floor(Math.random() * 4);
@@ -18,7 +18,7 @@ export class Plane {
     private readonly length: number;
 
     constructor(readonly strip: Strip, private readonly forward: boolean) {
-        this.length = strip.length * 8;
+        this.length = strip.length;
     }
 
     /** Axis direction the nose points in. */
@@ -28,11 +28,11 @@ export class Plane {
     }
 
     get x(): number {
-        return this.strip.horizontal ? this.axis() : (this.strip.x + this.strip.width / 2) * 8;
+        return this.strip.horizontal ? this.axis() : this.strip.x + this.strip.width / 2;
     }
 
     get y(): number {
-        return this.strip.horizontal ? (this.strip.y + this.strip.width / 2) * 8 : this.axis();
+        return this.strip.horizontal ? this.strip.y + this.strip.width / 2 : this.axis();
     }
 
     get grounded(): boolean {
@@ -40,16 +40,16 @@ export class Plane {
     }
 
     update(dt: number): void {
-        const stop = this.length - 14;
+        const stop = this.length - 6;
         if (this.stage === "landing") {
-            const touchdown = 12;
+            const touchdown = 5;
             if (this.along < touchdown) {
-                this.altitude = Math.min(90, (touchdown - this.along) * 0.16);
+                this.altitude = Math.min(20, (touchdown - this.along) * 0.16);
                 this.along += this.speed * dt;
             } else {
                 this.altitude = 0;
                 // Braking that always brings the plane to rest at the far end, whatever the length.
-                this.speed = Math.max(4, AIR_SPEED * Math.sqrt(Math.max(0, (stop - this.along) / (stop - touchdown))));
+                this.speed = Math.max(1.5, AIR_SPEED * Math.sqrt(Math.max(0, (stop - this.along) / (stop - touchdown))));
                 this.along += this.speed * dt;
                 if (this.along >= stop - 0.5) this.stage = "parked";
             }
@@ -60,16 +60,16 @@ export class Plane {
                 this.speed = 0;
             }
         } else {
-            const lift = 20;
+            const lift = 8;
             this.speed = Math.min(AIR_SPEED, this.speed + (AIR_SPEED ** 2 / (2 * (stop - lift))) * dt);
             this.along -= this.speed * dt;
-            if (this.along < lift) this.altitude = Math.min(90, (lift - this.along) * 0.2);
-            if (this.along < -APPROACH_PX) this.done = true;
+            if (this.along < lift) this.altitude = Math.min(20, (lift - this.along) * 0.2);
+            if (this.along < -APPROACH) this.done = true;
         }
     }
 
     private axis(): number {
-        const start = (this.strip.horizontal ? this.strip.x : this.strip.y) * 8;
+        const start = this.strip.horizontal ? this.strip.x : this.strip.y;
         return this.forward ? start + this.along : start + this.length - this.along;
     }
 }

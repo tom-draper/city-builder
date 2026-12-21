@@ -1,10 +1,10 @@
 const PAD = 120;
-export const MAX_SCALE = 12;
+export const MAX_SCALE = 40;
 
-/** Maps art pixels to device pixels. Scales are whole numbers, so pixels stay square and sharp. */
+/** Maps drawn pixels to device pixels. Scales are whole numbers, so they stay square and sharp. */
 export class Camera {
     scale = 2;
-    /** Art pixel at the centre of the view. */
+    /** Drawn pixel at the centre of the view. */
     x: number;
     y: number;
     w = 1;
@@ -30,7 +30,7 @@ export class Camera {
         return Math.round(this.h / 2 - this.y * this.scale);
     }
 
-    toArt(dx: number, dy: number): { x: number; y: number } {
+    toCell(dx: number, dy: number): { x: number; y: number } {
         return { x: (dx - this.left) / this.scale, y: (dy - this.top) / this.scale };
     }
 
@@ -40,15 +40,21 @@ export class Camera {
         this.clamp();
     }
 
-    /** Changes scale while keeping the art under a device point where it is. */
+    /** Changes scale while keeping the drawing under a device point where it is. */
     zoomTo(scale: number, dx = this.w / 2, dy = this.h / 2): void {
         const next = Math.max(1, Math.min(MAX_SCALE, Math.round(scale)));
         if (next === this.scale) return;
-        const at = this.toArt(dx, dy);
+        const at = this.toCell(dx, dy);
         this.scale = next;
         this.x = at.x - (dx - this.w / 2) / next;
         this.y = at.y - (dy - this.h / 2) / next;
         this.clamp();
+    }
+
+    /** One notch in or out. Notches grow with the scale, so each feels about the same. */
+    zoomBy(direction: number, dx?: number, dy?: number): void {
+        const notch = Math.max(1, Math.round(this.scale * (direction > 0 ? 0.2 : 1 / 6)));
+        this.zoomTo(this.scale + Math.sign(direction) * notch, dx, dy);
     }
 
     private clamp(): void {

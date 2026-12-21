@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Paint a small pixel city and watch it come to life." />
+    <meta name="description" content="Draw a small city one pixel at a time and watch it come to life." />
     <meta name="theme-color" content="#2746c9" />
     <title>City Builder</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%2374bd55' d='M0 0h8v8H0z'/><path fill='%23b5533c' d='M1 1h6v3H1z'/><path fill='%23f3e6cf' d='M1 4h6v3H1z'/><path fill='%236b4027' d='M3 5h2v2H3z'/></svg>" />
   </head>
   <body>
-    <canvas id="view" role="img" aria-label="City map. Drag to paint, use the arrow keys to move around."></canvas>
+    <canvas id="view" role="img" aria-label="City map. Drag to draw, use the arrow keys to move around."></canvas>
 
     <section class="sky" aria-label="Time and season">
       <div class="strip">
@@ -44,7 +44,13 @@
         <dt>Zoom</dt><dd>Scroll or pinch</dd>
         <dt>Move around</dt><dd>Right-drag, two fingers, or WASD</dd>
         <dt>Straight line</dt><dd>Hold Shift</dd>
-        <dt>Pick up a tile</dt><dd>Alt-click the map</dd>
+        <dt>Pick up a colour</dt><dd>Alt-click the map</dd>
+        <dt>Choose a colour</dt><dd>1 to 9</dd>
+        <dt>Next material</dt><dd>Q and E</dd>
+        <dt>Eraser</dt><dd>0</dd>
+        <dt>Brush, box, fill, stamp</dt><dd>B, V, F, T</dd>
+        <dt>Flip a stamp</dt><dd>X</dd>
+        <dt>Grid, when close up</dt><dd>G</dd>
         <dt>Brush size</dt><dd>[ and ]</dd>
         <dt>Pause</dt><dd>P</dd>
       </dl>
@@ -63,7 +69,21 @@
             <button id="larger" aria-label="Larger brush" title="Larger brush (])">+</button>
           </div>
         </div>
-        <div id="palette" class="palette"></div>
+        <div class="paints">
+          <div id="inks" class="inks">
+            <div id="shades" class="shades" role="group" aria-label="Colour"></div>
+            <div id="mixing" class="mixing">
+              <label><span>Mix<span class="roomy"> a colour</span></span> <input id="mix" type="color" /></label>
+              <button id="speckle" aria-pressed="false" title="Vary each pixel slightly">Speckle</button>
+            </div>
+          </div>
+          <div id="stamping" class="inks" hidden>
+            <button id="copy" title="Copy from the map (Esc)">Copy from the map</button>
+            <button id="flip" title="Flip (X)">Flip</button>
+          </div>
+          <div id="palette" class="palette"></div>
+          <div id="stamps" class="palette" hidden></div>
+        </div>
       </div>
     </section>
 

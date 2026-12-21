@@ -1,3 +1,4 @@
+import type { Cell } from "./cell";
 import type { World } from "./world";
 
 type Edit = Map<number, { before: number; after: number }>;
@@ -12,13 +13,13 @@ export class History {
 
     constructor(private world: World) {}
 
-    apply(indices: Iterable<number>, type: number): void {
-        for (const i of indices) {
-            const before = this.world.tiles[i];
-            if (before === type) continue;
+    apply(changes: Iterable<readonly [number, Cell]>): void {
+        for (const [i, after] of changes) {
+            const before = this.world.cells[i];
+            if (before === after) continue;
             const existing = this.open.get(i);
-            this.open.set(i, { before: existing?.before ?? before, after: type });
-            this.world.setIndex(i, type);
+            this.open.set(i, { before: existing?.before ?? before, after });
+            this.world.setIndex(i, after);
         }
     }
 
@@ -39,9 +40,9 @@ export class History {
     }
 
     /** Replaces the whole map as a single undoable step. */
-    replace(tiles: ArrayLike<number>): void {
+    replace(cells: Uint32Array): void {
         this.commit();
-        for (let i = 0; i < this.world.tiles.length; i++) this.apply([i], tiles[i]);
+        this.apply(cells.entries());
         this.commit();
     }
 

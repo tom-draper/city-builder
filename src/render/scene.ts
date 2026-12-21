@@ -1,18 +1,18 @@
 import type { Simulation } from "../sim/simulation";
-import type { Building, Layout } from "../world/layout";
+import { colourOf, formatColour } from "../world/cell";
+import type { Layout } from "../world/layout";
 import { fractalNoise, hash } from "../world/random";
-import { T } from "../world/tiles";
 import type { World } from "../world/world";
-import { facade } from "./buildings";
 import type { Camera } from "./camera";
 import type { Painter } from "./painter";
 import * as S from "./sprites";
 
-export type Preview = { x: number; y: number; w: number; h: number; erase: boolean };
+/** What is about to be drawn. `ink` is the colour, or an image when placing a stamp. */
+export type Preview = { x: number; y: number; w: number; h: number; ink: string | HTMLCanvasElement | null };
 
 const DESK = "#b9cbd6";
-/** Art pixels per light map pixel. */
-const LIGHT = 2;
+/** The grid appears once drawn pixels are at least this many device pixels wide. */
+const GRID_SCALE = 10;
 
 /** Colour the sky multiplies over the scene, by hour. */
 const AMBIENT: [number, [number, number, number]][] = [
@@ -51,7 +51,9 @@ export class Scene {
     private readonly light = document.createElement("canvas");
     private readonly lightCtx = this.light.getContext("2d")!;
     private readonly clouds = makeClouds();
+    private readonly glows = new Map<number, HTMLCanvasElement>();
     private readonly lampGlow = S.glow("255,196,120");
+    grid = true;
     private readonly roomGlow = S.glow("255,178,92");
     private readonly carGlow = S.glow("255,236,190");
 
@@ -60,8 +62,8 @@ export class Scene {
     draw(ctx: CanvasRenderingContext2D, cam: Camera, preview: Preview | null): void {
         const { sim } = this;
         const { scale, left, top, w, h } = cam;
-        const mapW = this.world.w * 8;
-        const mapH = this.world.h * 8;
+        const mapW = this.world.w;
+        const mapH = this.world.h;
         const x0 = Math.max(0, Math.floor(-left / scale));
         const y0 = Math.max(0, Math.floor(-top / scale));
         const x1 = Math.min(mapW, Math.ceil((w - left) / scale));
@@ -74,7 +76,7 @@ export class Scene {
         ctx.fillRect(0, 0, w, h);
         ctx.setTransform(scale, 0, 0, scale, left, top);
         ctx.fillStyle = "rgba(30,50,80,0.25)";
-        ctx.fillRect(3, 3, mapW, mapH);
+        ctx.fillRect(1, 1, mapW, mapH);
         if (x1 > x0 && y1 > y0) ctx.drawImage(this.painter.canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
 
         ctx.save();
@@ -82,7 +84,6 @@ export class Scene {
         ctx.rect(0, 0, mapW, mapH);
         ctx.clip();
         this.drawWater(ctx, view);
-        this.drawLamps(ctx, view);
         this.drawLife(ctx, view);
         this.drawSky(ctx, view);
         this.drawWeather(ctx, view);
@@ -93,102 +94,90 @@ export class Scene {
             this.multiplyLight(ctx, cam, colour);
             this.drawWindows(ctx, view);
         }
+        if (this.grid && scale >= GRID_SCALE) this.drawGrid(ctx, view);
         if (preview) this.drawPreview(ctx, preview, scale);
     }
 
     private drawWater(ctx: CanvasRenderingContext2D, v: View): void {
         const { world, layout, sim } = this;
-        const frame = sim.time * 0.7;
-        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        const frame = sim.time * 0.5;
+        ctx.fillStyle = "rgba(255,255,255,0.4)";
         ctx.beginPath();
-        for (let ty = v.y0 >> 3; ty < Math.ceil(v.y1 / 8); ty++) {
-            for (let tx = v.x0 >> 3; tx < Math.ceil(v.x1 / 8); tx++) {
-                const i = ty * world.w + tx;
-                if (layout.depth[i] < 2) continue;
-                const offset = hash(tx, ty, 70);
+        for (let y = v.y0; y < v.y1; y++) {
+            for (let x = v.x0; x < v.x1; x++) {
+                if (layout.depth[y * world.w + x] < 2) continue;
+                const offset = hash(x, y, 70);
                 const beat = Math.floor(frame + offset * 5);
-                const r = hash(tx + beat * 31, ty, 71);
-                if (r > 0.055) continue;
+                if (hash(x + beat * 31, y, 71) > 0.012) continue;
                 const p = (frame + offset * 5) % 1;
-                const len = p < 0.2 || p > 0.8 ? 1 : 3;
-                ctx.rect(tx * 8 + Math.floor(offset * 5) + (len === 1 ? 1 : 0), ty * 8 + Math.floor(r * 140), len, 1);
+                const wide = p > 0.2 && p < 0.8 && x + 1 < world.w && layout.depth[y * world.w + x + 1] >= 1;
+                ctx.rect(x, y, wide ? 2 : 1, 1);
             }
         }
-        ctx.fill();
-    }
-
-    private drawLamps(ctx: CanvasRenderingContext2D, v: View): void {
-        ctx.fillStyle = "#39424c";
-        ctx.beginPath();
-        for (const l of this.layout.lamps) if (seen(v, l.x, l.y, 2)) ctx.rect(l.x, l.y - 1, 1, 2);
         ctx.fill();
     }
 
     private drawLife(ctx: CanvasRenderingContext2D, v: View): void {
         const { sim } = this;
         const snap = (n: number) => Math.round(n * v.scale) / v.scale;
+        const dot = (x: number, y: number) => ctx.fillRect(snap(x - 0.5), snap(y - 0.5), 1, 1);
 
         for (const b of sim.boats) {
             const m = b.mover;
-            if (!seen(v, m.x, m.y, 16)) continue;
+            if (!seen(v, m.x, m.y, 8)) continue;
             const x = snap(m.x);
-            const y = snap(m.y + Math.sin(sim.time * 1.6 + b.home) * 0.4);
+            const y = snap(m.y + Math.sin(sim.time * 1.6 + b.home) * 0.12);
             if (!m.done) {
-                ctx.fillStyle = "rgba(255,255,255,0.45)";
                 for (let k = 1; k < 5; k++) {
-                    const spread = 1 + k * 0.7;
-                    const back = 4 + k * 2;
-                    const jig = (sim.time * 6 + k) % 2 < 1 ? 0 : 0.5;
-                    for (const side of [-1, 1]) {
-                        ctx.fillRect(snap(x - m.dx * back - m.dy * side * spread - 0.5 + jig), snap(y - m.dy * back + m.dx * side * spread - 0.5), 1, 1);
-                    }
+                    ctx.fillStyle = `rgba(255,255,255,${0.5 - k * 0.1})`;
+                    const spread = 0.5 + k * 0.35;
+                    const back = 2 + k;
+                    for (const side of [-1, 1]) dot(x - m.dx * back - m.dy * side * spread, y - m.dy * back + m.dx * side * spread);
                 }
             }
             const img = S.BOAT[S.facing(m.dx, m.dy)];
-            ctx.globalAlpha = 0.22;
-            ctx.fillStyle = "#0b3b66";
-            ctx.fillRect(snap(x - img.width / 2) + 1, snap(y - img.height / 2) + 2, img.width, img.height - 1);
-            ctx.globalAlpha = 1;
             ctx.drawImage(img, snap(x - img.width / 2), snap(y - img.height / 2));
         }
 
         for (const a of sim.animals) {
-            if (!seen(v, a.x, a.y, 6)) continue;
+            if (!seen(v, a.x, a.y, 3)) continue;
             const kind = a.sheep ? S.SHEEP : S.COW;
             const img = a.left ? kind.left : kind.right;
-            const x = snap(a.x - 2.5);
-            const y = snap(a.y - 3);
+            const x = snap(a.x - img.width / 2);
+            const y = snap(a.y - 0.5);
             ctx.fillStyle = "rgba(20,40,30,0.25)";
-            ctx.fillRect(x + 1, y + 3, img.width, 1.5);
+            ctx.fillRect(x, y + 1, img.width, 0.4);
             ctx.drawImage(img, x, y);
         }
 
         for (const p of sim.walkers) {
             const m = p.mover;
-            if (!seen(v, m.x, m.y, 4)) continue;
+            if (!seen(v, m.x, m.y, 2)) continue;
             // Everyone keeps a little to one side, so couples and crowds do not stack.
-            const x = snap(m.x + ((p.home % 5) - 2) * 0.8 - 1);
-            const y = snap(m.y + ((p.home % 3) - 1) - 2);
-            const stride = !m.done && (sim.time * p.speed * 0.45) % 1 < 0.5;
+            const x = snap(m.x + ((p.home % 5) - 2) * 0.12 - 0.4);
+            const step = !m.done && (sim.time * p.speed) % 1 < 0.5 ? 0.12 : 0;
+            const y = snap(m.y - 0.9 - step);
             ctx.fillStyle = "rgba(20,30,40,0.28)";
-            ctx.fillRect(x + 1, y + 3, 2, 1);
+            ctx.fillRect(x + 0.2, snap(m.y + 0.5), 0.8, 0.3);
             ctx.fillStyle = S.SKINS[p.skin];
-            ctx.fillRect(x, y, 2, 1);
+            ctx.fillRect(x, y, 0.8, 0.6);
             ctx.fillStyle = S.SHIRTS[p.shirt];
-            ctx.fillRect(x, y + 1, 2, 1.5);
-            ctx.fillStyle = "#33415c";
-            ctx.fillRect(stride ? x : x + 1, y + 2.5, 1, 1);
+            ctx.fillRect(x, y + 0.6, 0.8, 0.9);
         }
 
         for (const c of sim.cars) {
             const m = c.mover;
-            if (!seen(v, m.x, m.y, 6)) continue;
-            const img = (c.van ? S.VANS : S.CARS)[c.colour][S.facing(m.dx, m.dy)];
-            const x = snap(m.x - img.width / 2);
-            const y = snap(m.y - img.height / 2);
+            if (!seen(v, m.x, m.y, 5)) continue;
+            const body = c.van ? "#f7f4ea" : S.CAR_COLOURS[c.colour];
+            const cells = c.van ? [S.CAR_COLOURS[c.colour], S.GLASS, body, body] : [body, S.GLASS, body];
+            const at = cells.map((_, k) => m.trail(k));
             ctx.fillStyle = "rgba(10,16,24,0.3)";
-            ctx.fillRect(x + 1, y + 1, img.width, img.height);
-            ctx.drawImage(img, x, y);
+            for (const p of at) dot(p.x + 0.3, p.y + 0.4);
+            // Back to front, so the bonnet always sits on top in a bend.
+            for (let k = cells.length - 1; k >= 0; k--) {
+                ctx.fillStyle = cells[k];
+                dot(at[k].x, at[k].y);
+            }
         }
     }
 
@@ -196,9 +185,9 @@ export class Scene {
         const { sim } = this;
         const snap = (n: number) => Math.round(n * v.scale) / v.scale;
         for (const p of sim.puffs) {
-            if (!seen(v, p.x, p.y, 6)) continue;
+            if (!seen(v, p.x, p.y, 3)) continue;
             const t = p.age / p.life;
-            const size = p.dust ? p.size * (1 - t * 0.5) : p.size + t * 2.5;
+            const size = p.dust ? p.size * (1 - t * 0.5) : p.size * 0.7 + t * 0.9;
             ctx.globalAlpha = (1 - t) * (p.dust ? 0.8 : 0.5);
             ctx.fillStyle = p.dust ? "#e9dcc0" : "#f4f4f2";
             ctx.fillRect(snap(p.x - size / 2), snap(p.y - size / 2), snap(size), snap(size));
@@ -210,21 +199,21 @@ export class Scene {
             const x = p.x - img.width / 2;
             const y = p.y - img.height / 2;
             ctx.globalAlpha = p.grounded ? 0.3 : 0.2;
-            ctx.drawImage(S.PLANE_SHADOW[facing], snap(x + 1 + p.altitude * 0.4), snap(y + 2 + p.altitude * 0.7));
+            ctx.drawImage(S.PLANE_SHADOW[facing], snap(x + 0.5 + p.altitude * 0.4), snap(y + 0.7 + p.altitude * 0.7));
             ctx.globalAlpha = 1;
             ctx.drawImage(img, snap(x), snap(y));
         }
 
         ctx.globalAlpha = 0.16;
-        for (const b of sim.birds) ctx.drawImage(S.BIRD_SHADOW, snap(b.x + 6), snap(b.y + 14));
+        for (const b of sim.birds) ctx.drawImage(S.BIRD_SHADOW, snap(b.x + 2), snap(b.y + 5));
         ctx.globalAlpha = 1;
         for (const b of sim.birds) {
             const flap = Math.sin(sim.time * 9 + b.phase) > 0.2 && Math.sin(sim.time * 0.9 + b.phase) > -0.3;
             ctx.drawImage(S.BIRD[flap ? 0 : 1], snap(b.x), snap(b.y));
         }
 
-        const size = this.clouds.width * 3;
-        const drift = Math.round(((sim.time * 5) % size) * v.scale) / v.scale;
+        const size = this.clouds.width;
+        const drift = Math.round(((sim.time * 2) % size) * v.scale) / v.scale;
         ctx.globalAlpha = 0.1 * (1 - sim.clock.darkness) * (1 - sim.weather);
         if (ctx.globalAlpha > 0.005) {
             for (let y = 0; y < v.y1; y += size) {
@@ -240,7 +229,7 @@ export class Scene {
         const snow = sim.clock.season === 3;
         const w = v.x1 - v.x0;
         const h = v.y1 - v.y0;
-        const n = Math.min(900, Math.round((w * h) / 520)) * sim.weather;
+        const n = Math.min(900, Math.round((w * h) / 80)) * sim.weather;
         ctx.fillStyle = snow ? "rgba(255,255,255,0.95)" : "rgba(214,234,255,0.6)";
         ctx.beginPath();
         // Drops are anchored to the map, so panning moves through the weather instead of dragging it along.
@@ -248,19 +237,20 @@ export class Scene {
         for (let k = 0; k < n; k++) {
             const a = hash(k, 1, 80);
             const b = hash(k, 2, 80);
-            const speed = (snow ? 14 : 210) * (0.8 + hash(k, 3, 80) * 0.5);
+            const speed = (snow ? 5 : 70) * (0.8 + hash(k, 3, 80) * 0.5);
             const y = wrap(b * 9973 + sim.time * speed, v.y0, h);
-            const sway = snow ? Math.sin(sim.time + k) * 3 : -sim.time * speed * 0.2;
+            const sway = snow ? Math.sin(sim.time + k) : -sim.time * speed * 0.2;
             const x = wrap(a * 9973 + sway, v.x0, w);
-            if (snow) ctx.rect(Math.round(x), Math.round(y), 1, 1);
-            else ctx.rect(Math.round(x), Math.round(y), 0.5, 4);
+            if (snow) ctx.rect(x, y, 0.5, 0.5);
+            else ctx.rect(x, y, 0.2, 1.6);
         }
         ctx.fill();
     }
 
     private multiplyLight(ctx: CanvasRenderingContext2D, cam: Camera, colour: [number, number, number]): void {
         const { light, lightCtx: l, sim, layout } = this;
-        const unit = cam.scale * LIGHT;
+        // One light pixel for each drawn pixel, smoothed when it is laid over the scene.
+        const unit = cam.scale;
         const w = Math.ceil(cam.w / unit) + 1;
         const h = Math.ceil(cam.h / unit) + 1;
         if (light.width !== w || light.height !== h) {
@@ -278,29 +268,18 @@ export class Scene {
             const ox = cam.left / unit;
             const oy = cam.top / unit;
             l.globalCompositeOperation = "lighter";
-            const spot = (img: HTMLCanvasElement, x: number, y: number, radius: number, alpha: number) => {
-                const px = x / LIGHT + ox;
-                const py = y / LIGHT + oy;
-                const r = radius / LIGHT;
+            const spot = (img: HTMLCanvasElement, x: number, y: number, r: number, alpha: number) => {
+                const px = x + ox;
+                const py = y + oy;
                 if (px < -r || py < -r || px > w + r || py > h + r) return;
                 l.globalAlpha = alpha;
                 l.drawImage(img, px - r, py - r, r * 2, r * 2);
             };
-            for (const p of layout.lamps) spot(this.lampGlow, p.x, p.y + 2, 26, night * 0.75);
-            for (const b of layout.buildings) {
-                if (!lit(b.seed, sim.clock.hour, b.type === T.Shop)) continue;
-                spot(this.roomGlow, (b.x + b.w / 2) * 8, (b.y + b.h) * 8, 8 + b.w * 5, night * 0.42);
-            }
-            for (const c of sim.cars) spot(this.carGlow, c.mover.x + c.mover.dx * 10, c.mover.y + c.mover.dy * 10, 13, night * 0.8);
-            for (const b of sim.boats) spot(this.lampGlow, b.mover.x, b.mover.y, 16, night * 0.6);
-            for (const p of sim.planes) spot(this.carGlow, p.x, p.y, 20, night * 0.7);
-            for (const s of layout.strips) {
-                for (let k = 0; k <= s.length; k += 3) {
-                    for (const side of [0, s.width]) {
-                        spot(this.lampGlow, (s.horizontal ? s.x + k : s.x + side) * 8, (s.horizontal ? s.y + side : s.y + k) * 8, 9, night * 0.7);
-                    }
-                }
-            }
+            for (const p of layout.lamps) spot(this.glowOf(p.cells[0]), p.x, p.y, 6 + Math.sqrt(p.cells.length) * 3, night * 0.75);
+            for (const g of layout.windows) if (this.roomLit(g.cells[0])) spot(this.roomGlow, g.x, g.y + 1, 4 + g.cells.length * 0.4, night * 0.3);
+            for (const c of sim.cars) spot(this.carGlow, c.mover.x + c.mover.dx * 3.5, c.mover.y + c.mover.dy * 3.5, 5, night * 0.8);
+            for (const b of sim.boats) spot(this.lampGlow, b.mover.x, b.mover.y, 6, night * 0.6);
+            for (const p of sim.planes) spot(this.carGlow, p.x, p.y, 8, night * 0.7);
         }
 
         ctx.save();
@@ -311,56 +290,84 @@ export class Scene {
         ctx.restore();
     }
 
+    /** A glow in the colour a lamp was drawn. */
+    private glowOf(i: number): HTMLCanvasElement {
+        const colour = colourOf(this.world.cells[i]);
+        let glow = this.glows.get(colour);
+        if (!glow) this.glows.set(colour, (glow = S.glow(`${colour >> 16},${(colour >> 8) & 255},${colour & 255}`)));
+        return glow;
+    }
+
+    /** One room in five stays dark, and there are always a few night owls. */
+    private roomLit(i: number): boolean {
+        const seed = hash(i, 0, 72);
+        return seed >= 0.2 && lit(seed, this.sim.clock.hour, seed > 0.92);
+    }
+
     /** Things that shine, drawn after the darkness so they keep their full colour. */
     private drawWindows(ctx: CanvasRenderingContext2D, v: View): void {
-        const { layout, sim } = this;
+        const { layout, sim, world } = this;
         const { hour, darkness } = sim.clock;
         if (darkness < 0.05 && hour < 17) return;
+        const shine = (cells: number[]) => {
+            for (const i of cells) ctx.rect(i % world.w, (i / world.w) | 0, 1, 1);
+        };
 
         for (const [shade, colour] of ["#ffd98a", "#ffc766", "#fff0c2"].entries()) {
             ctx.fillStyle = colour;
             ctx.beginPath();
-            for (const b of layout.buildings) {
-                const x = b.x * 8;
-                const y = b.y * 8;
-                if (x > v.x1 || y > v.y1 || x + b.w * 8 < v.x0 || y + b.h * 8 < v.y0) continue;
-                const { windows } = facade(b.type, b.w, b.h);
-                for (let k = 0; k < windows.length; k++) {
-                    const seed = hash(k, Math.floor(b.seed * 1e6), 72);
-                    if (Math.floor(seed * 300) % 3 !== shade || !roomLit(b, seed, hour)) continue;
-                    const r = windows[k];
-                    ctx.rect(x + r.x, y + r.y, r.w, r.h);
-                }
+            for (const g of layout.windows) {
+                if (g.cells[0] % 3 === shade && seen(v, g.x, g.y, 12) && this.roomLit(g.cells[0])) shine(g.cells);
             }
             ctx.fill();
         }
         if (darkness < 0.15) return;
 
-        ctx.fillStyle = "#fff3cf";
-        ctx.beginPath();
-        for (const l of layout.lamps) if (seen(v, l.x, l.y, 2)) ctx.rect(l.x, l.y - 1, 1, 1);
-        for (const c of sim.cars) {
-            const { x, y, dx, dy } = c.mover;
-            for (const side of [-1.5, 0.5]) ctx.rect(x + dx * 2.5 + (dx ? -0.5 : side), y + dy * 2.5 + (dy ? -0.5 : side), 1, 1);
+        for (const l of layout.lamps) {
+            if (!seen(v, l.x, l.y, 12)) continue;
+            ctx.fillStyle = formatColour(colourOf(world.cells[l.cells[0]]));
+            ctx.beginPath();
+            shine(l.cells);
+            ctx.fill();
         }
-        for (const b of sim.boats) ctx.rect(b.mover.x - 0.5, b.mover.y - 0.5, 1, 1);
-        ctx.fill();
 
-        ctx.fillStyle = "#ff5a4a";
-        ctx.beginPath();
-        for (const c of sim.cars) {
-            const { x, y, dx, dy } = c.mover;
-            for (const side of [-1.5, 0.5]) ctx.rect(x - dx * 2.5 + (dx ? -0.5 : side), y - dy * 2.5 + (dy ? -0.5 : side), 1, 1);
+        const lights = (colour: string, forward: boolean) => {
+            ctx.fillStyle = colour;
+            ctx.beginPath();
+            for (const c of sim.cars) {
+                const { dx, dy } = c.mover;
+                const at = c.mover.trail(forward ? 0 : c.van ? 3 : 2);
+                const d = forward ? 0.35 : -0.35;
+                for (const side of [-0.35, 0.35]) ctx.rect(at.x + dx * d + dy * side - 0.15, at.y + dy * d + dx * side - 0.15, 0.3, 0.3);
+            }
+            if (forward) for (const b of sim.boats) ctx.rect(b.mover.x - 0.5, b.mover.y - 0.5, 1, 1);
+            else if (sim.time % 1.2 < 0.6) for (const p of sim.planes) ctx.rect(p.x - 0.5, p.y - 0.5, 1, 1);
+            ctx.fill();
+        };
+        lights("#fff3cf", true);
+        lights("#ff5a4a", false);
+    }
+
+    private drawGrid(ctx: CanvasRenderingContext2D, v: View): void {
+        const line = 1 / v.scale;
+        for (const [every, colour] of [[1, "rgba(20,30,70,0.09)"], [8, "rgba(20,30,70,0.16)"]] as const) {
+            ctx.fillStyle = colour;
+            for (let x = Math.ceil(v.x0 / every) * every; x < v.x1; x += every) ctx.fillRect(x, v.y0, line, v.y1 - v.y0);
+            for (let y = Math.ceil(v.y0 / every) * every; y < v.y1; y += every) ctx.fillRect(v.x0, y, v.x1 - v.x0, line);
         }
-        if (sim.time % 1.2 < 0.6) for (const p of sim.planes) ctx.rect(p.x - 0.5, p.y - 0.5, 1, 1);
-        ctx.fill();
     }
 
     private drawPreview(ctx: CanvasRenderingContext2D, p: Preview, scale: number): void {
-        const line = Math.max(1, Math.round(scale / 2)) / scale;
-        const [x, y, w, h] = [p.x * 8, p.y * 8, p.w * 8, p.h * 8];
-        ctx.fillStyle = p.erase ? "rgba(255,71,71,0.22)" : "rgba(255,255,255,0.25)";
-        ctx.fillRect(x, y, w, h);
+        const line = Math.max(1, Math.round(scale / 8)) / scale;
+        const { x, y, w, h, ink } = p;
+        if (ink instanceof HTMLCanvasElement) {
+            ctx.drawImage(ink, x, y);
+        } else {
+            ctx.fillStyle = ink ?? "#fffdf5";
+            ctx.globalAlpha = 0.75;
+            ctx.fillRect(x, y, w, h);
+            ctx.globalAlpha = 1;
+        }
         for (const [grow, colour] of [[line, "rgba(20,30,70,0.55)"], [0, "#ffffff"]] as const) {
             ctx.fillStyle = colour;
             const [a, b, c, d] = [x - grow, y - grow, w + grow * 2, h + grow * 2];
@@ -376,13 +383,6 @@ type View = { x0: number; y0: number; x1: number; y1: number; scale: number };
 
 function seen(v: View, x: number, y: number, r: number): boolean {
     return x > v.x0 - r && y > v.y0 - r && x < v.x1 + r && y < v.y1 + r;
-}
-
-function roomLit(b: Building, seed: number, hour: number): boolean {
-    if (b.type === T.Shop) return lit(seed * 0.3, hour, true);
-    // One room in five stays dark, and flats have a few night owls.
-    if (seed < 0.2) return false;
-    return lit(seed, hour, b.type === T.Flats && seed > 0.86);
 }
 
 /** Tileable cloud shadows, kept low resolution so their edges match the pixel art. */

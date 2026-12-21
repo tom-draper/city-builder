@@ -2,29 +2,31 @@ import "@fontsource/jersey-15/400.css";
 import "./ui/style.css";
 import { MapInput, type Mode, type Tool } from "./input";
 import { Camera } from "./render/camera";
-import { Painter } from "./render/painter";
+import { Painter, paintSwatch } from "./render/painter";
 import { Scene } from "./render/scene";
-import { paintSwatch } from "./render/swatch";
 import { SEASONS } from "./sim/clock";
 import { Simulation } from "./sim/simulation";
 import { SkyStrip } from "./ui/sky-strip";
+import { type Drawing, drawing, type Paints } from "./world/buildings";
+import { brighten, type Cell, cell, colourOf, EMPTY, formatColour, materialOf, parseColour, similar, speckle } from "./world/cell";
 import { generateLandscape, generateTown } from "./world/generate";
 import { History } from "./world/history";
 import { Layout } from "./world/layout";
+import { M, material, PALETTE } from "./world/materials";
 import { pick } from "./world/random";
 import { parseSave, readStorage, serialise, writeStorage } from "./world/save";
-import { PALETTE, T, type TileInfo } from "./world/tiles";
+import { copyStamp, flipStamp, type Stamp, stampCells } from "./world/stamp";
 import { World } from "./world/world";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
-const MAX_BRUSH = 12;
+const MAX_BRUSH = 16;
 
 // World
 
 const world = new World();
 const saved = readStorage();
 const restored = saved ? parseSave(saved, world.w, world.h) : null;
-world.load(restored?.tiles ?? generateTown(world.w, world.h));
+world.load(restored?.cells ?? generateTown(world.w, world.h));
 const history = new History(world);
 const layout = new Layout(world);
 const sim = new Simulation(world, layout);
@@ -33,21 +35,19 @@ if (restored) {
     sim.clock.year = restored.year;
 }
 
-const painter = new Painter(world, layout);
-painter.paintAll(sim.clock.year);
+const painter = new Painter(world);
 const scene = new Scene(world, layout, sim, painter);
-const camera = new Camera(world.w * 8, world.h * 8);
+const camera = new Camera(world.w, world.h);
 const view = $<HTMLCanvasElement>("view");
 const ctx = view.getContext("2d", { alpha: false })!;
 
 let seenRevision = world.revision;
 
-/** Brings everything derived from the tiles up to date after an edit. */
+/** Brings everything derived from the drawing up to date after an edit. */
 function refresh(): void {
     if (world.revision === seenRevision) return;
     seenRevision = world.revision;
     layout.update();
-    painter.sync(sim.clock.year);
     sim.worldChanged();
     showPopulation();
     saveSoon();
@@ -59,7 +59,7 @@ let saveTimer = 0;
 let storageWorks = true;
 
 function snapshot(): string {
-    return serialise(world.w, world.h, world.tiles, sim.clock.hour, sim.clock.year);
+    return serialise(world.w, world.h, world.cells, sim.clock.hour, sim.clock.year);
 }
 
 function saveNow(): void {
@@ -79,23 +79,85 @@ document.addEventListener("visibilitychange", () => document.hidden && saveNow()
 
 // Tools
 
-const tiles = PALETTE.flat();
-const sizes = new Map(tiles.map((t) => [t.type, t.brush]));
-const tool: Tool = { type: T.Road, size: sizes.get(T.Road)!, mode: "brush" };
+const materials = PALETTE.flatMap((g) => g.items);
+const ERASER = M.Empty;
+const tool: Tool = { ink: null, size: 1, mode: "brush", stamp: null };
+let chosen: number = M.Road;
+let speckled = false;
+/** The colour last used with each material, and any the user has mixed for it. */
+const colours = new Map(materials.map((m) => [m.id, parseColour(m.shades[0])]));
+const mixed = new Map<number, number[]>(materials.map((m) => [m.id, []]));
 const swatches = new Map<number, HTMLButtonElement>();
 
 function press(buttons: Iterable<[unknown, HTMLButtonElement]>, active: unknown): void {
     for (const [key, b] of buttons) b.setAttribute("aria-pressed", String(key === active));
 }
 
-function selectTile(info: TileInfo): void {
-    tool.type = info.type;
-    tool.size = sizes.get(info.type)!;
-    press(swatches, info.type);
-    swatches.get(info.type)!.scrollIntoView({ block: "nearest", inline: "nearest" });
-    $("hint").textContent = info.hint;
-    showSize();
+function shadesOf(id: number): number[] {
+    return [...(material(id)?.shades ?? []).map(parseColour), ...(mixed.get(id) ?? [])];
 }
+
+function inkCell(): Cell {
+    return chosen === ERASER ? EMPTY : cell(chosen, colours.get(chosen)!);
+}
+
+function drawTexture(canvas: HTMLCanvasElement, colour: number): void {
+    paintSwatch(canvas, [colour, colour, brighten(colour, 0.92), brighten(colour, 1.07)]);
+}
+
+function chooseMaterial(id: number): void {
+    chosen = id;
+    if (tool.mode === "stamp") setMode("brush");
+    showInk();
+    swatches.get(id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function chooseColour(colour: number): void {
+    if (chosen === ERASER) return;
+    colours.set(chosen, colour);
+    drawTexture(swatches.get(chosen)!.querySelector("canvas")!, colour);
+    showInk();
+}
+
+/** Uses a colour that is not in the paintbox, and keeps it to hand. */
+function mixColour(colour: number): void {
+    if (!shadesOf(chosen).includes(colour)) mixed.set(chosen, [...mixed.get(chosen)!, colour].slice(-4));
+    chooseColour(colour);
+}
+
+function showInk(): void {
+    if (tool.mode === "stamp") return showStamp();
+    const colour = colours.get(chosen);
+    tool.ink = colour === undefined ? null : formatColour(colour);
+    press(swatches, chosen);
+    $("hint").textContent = material(chosen)?.hint ?? "Rubs pixels out";
+    $("shades").replaceChildren(
+        ...shadesOf(chosen).map((shade, i) => {
+            const b = document.createElement("button");
+            b.className = "shade";
+            b.style.setProperty("--shade", formatColour(shade));
+            b.title = i < 9 ? `${formatColour(shade)} (${i + 1})` : formatColour(shade);
+            b.setAttribute("aria-label", `Colour ${formatColour(shade)}`);
+            b.setAttribute("aria-pressed", String(shade === colour));
+            b.addEventListener("click", () => {
+                chooseColour(shade);
+                $("shades").querySelectorAll("button")[i].focus();
+            });
+            return b;
+        }),
+    );
+    $("mixing").hidden = colour === undefined;
+    if (tool.ink) $<HTMLInputElement>("mix").value = tool.ink;
+}
+
+$<HTMLInputElement>("mix").addEventListener("change", (e) => mixColour(parseColour((e.target as HTMLInputElement).value)));
+
+function setSpeckle(on: boolean): void {
+    speckled = on;
+    $("speckle").setAttribute("aria-pressed", String(on));
+}
+
+$("speckle").addEventListener("click", () => setSpeckle(!speckled));
 
 function showSize(): void {
     $("size").textContent = String(tool.size);
@@ -105,26 +167,108 @@ function showSize(): void {
 
 function resizeBrush(by: number): void {
     tool.size = Math.max(1, Math.min(MAX_BRUSH, tool.size + by));
-    sizes.set(tool.type, tool.size);
     showSize();
+}
+
+function swatch(label: string, canvas: HTMLCanvasElement, choose: () => void): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.className = "swatch";
+    canvas.setAttribute("aria-hidden", "true");
+    button.append(canvas, label);
+    button.addEventListener("click", choose);
+    return button;
+}
+
+function textureSwatch(id: number, label: string, title: string): HTMLButtonElement {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 8;
+    if (id === ERASER) paintSwatch(canvas, [0xfffdf5, 0xfffdf5, 0xf0eadb]);
+    else drawTexture(canvas, colours.get(id)!);
+    const button = swatch(label, canvas, () => chooseMaterial(id));
+    button.title = title;
+    swatches.set(id, button);
+    return button;
 }
 
 for (const group of PALETTE) {
     const div = document.createElement("div");
-    for (const info of group) {
-        const button = document.createElement("button");
-        button.className = "swatch";
-        button.title = `${info.label} (${info.key.toUpperCase()})`;
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 20;
-        canvas.setAttribute("aria-hidden", "true");
-        button.append(canvas, info.label);
-        button.addEventListener("click", () => selectTile(info));
-        swatches.set(info.type, button);
-        div.append(button);
-    }
+    div.setAttribute("role", "group");
+    div.setAttribute("aria-label", group.label);
+    div.append(...group.items.map((m) => textureSwatch(m.id, m.label, m.hint)));
     $("palette").append(div);
 }
+$("palette").append(textureSwatch(ERASER, "Eraser", "Eraser (0)"));
+swatches.get(ERASER)!.classList.add("eraser");
+
+// Stamps
+
+const READY: [Drawing, string, Paints][] = [
+    ["cottage", "Cottage", { roof: "#c04a3a", wall: "#f0e4c8", door: "#2f6f9f" }],
+    ["house", "House", { roof: "#5f6f8f", wall: "#f2b8a0", door: "#6b3f28" }],
+    ["villa", "Villa", { roof: "#8a5a3c", wall: "#ffffff", door: "#2f7d4b" }],
+    ["shop", "Shop", { roof: "#4f8a78", wall: "#f0e4c8", door: "#b0372f" }],
+    ["flats", "Flats", { roof: "#7c7c84", wall: "#c9785a", door: "#2c2c34" }],
+    ["tower", "Tower", { roof: "#4c5a77", wall: "#b9c4cc", door: "#2c2c34" }],
+    ["church", "Church", { roof: "#5f6f8f", wall: "#dccba6", door: "#6b3f28" }],
+    ["barn", "Barn", { roof: "#7c7c84", wall: "#f0e4c8", door: "#5a4230" }],
+    ["terminal", "Terminal", { roof: "#e6e1d6", wall: "#b9c4cc", door: "#2f6f9f" }],
+];
+
+function stampImage({ w, h, cells }: Stamp): HTMLCanvasElement {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const c = canvas.getContext("2d")!;
+    cells.forEach((ink, i) => {
+        if (ink === EMPTY) return;
+        c.fillStyle = formatColour(colourOf(ink));
+        c.fillRect(i % w, (i / w) | 0, 1, 1);
+    });
+    return canvas;
+}
+
+const COPIED = "Copied";
+let held: string | null = null;
+const stampButtons = new Map<string, HTMLButtonElement>();
+
+function addStamp(name: string, piece: Stamp): void {
+    const image = stampImage(piece);
+    // Whole multiples keep every pixel of the thumbnail the same size.
+    const fit = 40 / Math.max(piece.w, piece.h);
+    const zoom = fit >= 1 ? Math.floor(fit) : fit;
+    image.style.width = `${piece.w * zoom}px`;
+    image.style.height = `${piece.h * zoom}px`;
+    const button = swatch(name, image, () => holdStamp(name, piece));
+    stampButtons.get(name)?.remove();
+    stampButtons.set(name, button);
+    if (name === COPIED) $("stamps").prepend(button);
+    else $("stamps").append(button);
+}
+
+for (const [name, label, paints] of READY) {
+    const { w, h, cells } = drawing(name, paints);
+    addStamp(label, { w, h, cells: Uint32Array.from(cells) });
+}
+
+function holdStamp(name: string | null, piece?: Stamp): void {
+    held = name;
+    tool.stamp = piece ? { piece, image: stampImage(piece) } : null;
+    showStamp();
+}
+
+function showStamp(): void {
+    press(stampButtons, held);
+    $<HTMLButtonElement>("flip").disabled = !tool.stamp;
+    $("copy").setAttribute("aria-pressed", String(!tool.stamp));
+    $("hint").textContent = tool.stamp ? "Click the map to place it" : "Drag around part of the map to copy it";
+}
+
+function flip(): void {
+    if (tool.stamp) holdStamp(held, flipStamp(tool.stamp.piece));
+}
+
+$("flip").addEventListener("click", flip);
+$("copy").addEventListener("click", () => holdStamp(null));
 
 /** A row of buttons where one is pressed. */
 function segments<K>(id: string, items: [K, string, string?][], choose: (key: K) => void): (active: K) => void {
@@ -140,11 +284,15 @@ function segments<K>(id: string, items: [K, string, string?][], choose: (key: K)
     return (active) => press(buttons, active);
 }
 
-const showMode = segments<Mode>("modes", [["brush", "Brush", "Brush (B)"], ["box", "Box", "Box (V)"], ["fill", "Fill", "Fill (F)"]], setMode);
+const showMode = segments<Mode>("modes", [["brush", "Brush", "Brush (B)"], ["box", "Box", "Box (V)"], ["fill", "Fill", "Fill (F)"], ["stamp", "Stamp", "Stamp (T)"]], setMode);
 
 function setMode(mode: Mode): void {
     tool.mode = mode;
     showMode(mode);
+    const stamping = mode === "stamp";
+    for (const id of ["inks", "palette"]) $(id).hidden = stamping;
+    for (const id of ["stamping", "stamps"]) $(id).hidden = !stamping;
+    showInk();
 }
 
 $("smaller").addEventListener("click", () => resizeBrush(-1));
@@ -178,7 +326,6 @@ hour.addEventListener("input", () => {
     saveSoon();
 });
 
-let swatchYear = -1;
 let shownSeason = sim.clock.season;
 let shownMinute = -1;
 
@@ -194,12 +341,6 @@ function showTime(): void {
         hour.title = text;
     }
     if (!clock.changing && clock.season !== shownSeason) showSeason((shownSeason = clock.season));
-    // Repainting the palette is cheap enough to do a few times each season.
-    const step = Math.floor(clock.year * 4);
-    if (step !== swatchYear) {
-        swatchYear = step;
-        for (const [type, b] of swatches) paintSwatch(b.querySelector("canvas")!, type, clock.year);
-    }
 }
 
 function showPopulation(): void {
@@ -236,7 +377,7 @@ function redo(): void {
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
-function replaceMap(next: Uint8Array, message: string): void {
+function replaceMap(next: Uint32Array, message: string): void {
     history.replace(next);
     refresh();
     sim.reset();
@@ -250,7 +391,10 @@ $("new-town").addEventListener("click", () => replaceMap(generateTown(world.w, w
 $("new-land").addEventListener("click", () =>
     replaceMap(generateLandscape(world.w, world.h, Math.floor(Math.random() * 1e6)), "New landscape. Undo brings your city back."),
 );
-$("new-blank").addEventListener("click", () => replaceMap(new Uint8Array(world.w * world.h), "Blank paper. Undo brings your city back."));
+$("new-blank").addEventListener("click", () => replaceMap(new Uint32Array(world.w * world.h), "Blank paper. Undo brings your city back."));
+
+/** Screen pixels for each drawn pixel in a saved picture. */
+const PICTURE_SCALE = 6;
 
 function download(blob: Blob, name: string): void {
     const a = document.createElement("a");
@@ -263,9 +407,11 @@ function download(blob: Blob, name: string): void {
 $("save-image").addEventListener("click", () => {
     const canvas = document.createElement("canvas");
     const whole = new Camera(world.w * 8, world.h * 8);
-    canvas.width = world.w * 8 * whole.scale;
-    canvas.height = world.h * 8 * whole.scale;
+    canvas.width = world.w * PICTURE_SCALE;
+    canvas.height = world.h * PICTURE_SCALE;
     whole.resize(canvas.width, canvas.height);
+    whole.zoomTo(PICTURE_SCALE);
+    painter.update(sim.clock.year);
     scene.draw(canvas.getContext("2d")!, whole, null);
     canvas.toBlob((blob) => {
         if (blob) download(blob, "city.png");
@@ -282,44 +428,67 @@ $("save-file").addEventListener("click", () => {
 const file = $<HTMLInputElement>("file");
 $("open-file").addEventListener("click", () => file.click());
 file.addEventListener("change", async () => {
-    const chosen = file.files?.[0];
+    const picked = file.files?.[0];
     file.value = "";
-    if (!chosen) return;
-    const data = parseSave(await chosen.text(), world.w, world.h);
+    if (!picked) return;
+    const data = parseSave(await picked.text(), world.w, world.h);
     if (!data) {
         toast("That file is not a saved city. Choose a file made with Save to a file.");
         return;
     }
-    replaceMap(data.tiles, "City opened. Undo brings the last one back.");
+    replaceMap(data.cells, "City opened. Undo brings the last one back.");
     sim.clock.hour = data.hour;
     sim.clock.year = data.year;
 });
 
 // Map input
 
+function draw(changes: Map<number, Cell>): void {
+    const changed = [...changes].filter(([i, c]) => world.cells[i] !== c);
+    if (changed.length === 0) return;
+    history.apply(changed);
+    for (let k = Math.min(6, changed.length); k > 0; k--) sim.dust(pick(changed)![0]);
+}
+
 const input = new MapInput(view, camera, world, tool, {
-    paint(indices, type) {
-        const changed = [...indices].filter((i) => world.tiles[i] !== type);
-        if (changed.length === 0) return;
-        history.apply(changed, type);
-        for (let k = Math.min(8, changed.length); k > 0; k--) sim.dust(pick(changed)!);
+    paint(cells) {
+        const ink = inkCell();
+        draw(new Map([...cells].map((i) => [i, speckled ? speckle(ink, i % world.w, Math.floor(i / world.w)) : ink])));
+    },
+    place: (piece, origin) => draw(stampCells(world, piece, origin)),
+    copy(from, to) {
+        const piece = copyStamp(world, from, to);
+        if (!piece) return;
+        addStamp(COPIED, piece);
+        holdStamp(COPIED, piece);
+        $("stamps").scrollLeft = 0;
     },
     finish() {
         history.commit();
         showHistory();
     },
     abandon: () => history.cancel(),
-    pickUp(type) {
-        const info = tiles.find((t) => t.type === type);
-        if (info) selectTile(info);
+    pickUp(at) {
+        const found = world.cells[at.y * world.w + at.x];
+        chooseMaterial(materialOf(found));
+        if (found === EMPTY) return;
+        // A speckled pixel stands for the plain colour it came from.
+        const plain = speckled ? shadesOf(chosen).find((c) => similar(cell(chosen, c), found)) : undefined;
+        mixColour(plain ?? colourOf(found));
     },
 });
 
-const held = new Set<string>();
+const pressed = new Set<string>();
 const PAN: Record<string, [number, number]> = {
     w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1],
     a: [1, 0], arrowleft: [1, 0], d: [-1, 0], arrowright: [-1, 0],
 };
+
+/** Steps through the paintbox, with the eraser at the end. */
+function nextMaterial(by: number): void {
+    const ids = [...swatches.keys()];
+    chooseMaterial(ids[(ids.indexOf(chosen) + by + ids.length) % ids.length]);
+}
 
 window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
@@ -335,6 +504,7 @@ window.addEventListener("keydown", (e) => {
         return;
     }
     const target = e.target as HTMLElement;
+    if (target.id === "mix") return;
     // Arrow keys belong to the time slider while it has focus, and space to buttons.
     if (target === hour && key.startsWith("arrow")) return;
     if (key === " ") {
@@ -344,26 +514,34 @@ window.addEventListener("keydown", (e) => {
         return;
     }
     if (PAN[key]) {
-        held.add(key);
+        pressed.add(key);
         return;
     }
-    const info = tiles.find((t) => t.key === key);
-    if (info) selectTile(info);
+    if (key === "escape" && tool.mode === "stamp") holdStamp(null);
+    else if (key >= "1" && key <= "9" && tool.mode !== "stamp") {
+        const shade = shadesOf(chosen)[Number(key) - 1];
+        if (shade !== undefined) chooseColour(shade);
+    } else if (key === "0") chooseMaterial(ERASER);
+    else if (key === "q") nextMaterial(-1);
+    else if (key === "e") nextMaterial(1);
+    else if (key === "t") setMode("stamp");
+    else if (key === "x") flip();
+    else if (key === "g") scene.grid = !scene.grid;
     else if (key === "b") setMode("brush");
     else if (key === "v") setMode("box");
     else if (key === "f") setMode("fill");
     else if (key === "[") resizeBrush(-1);
     else if (key === "]") resizeBrush(1);
     else if (key === "p") setSpeed(speed === 0 ? lastSpeed : 0);
-    else if (key === "+" || key === "=") camera.zoomTo(camera.scale + 1);
-    else if (key === "-") camera.zoomTo(camera.scale - 1);
+    else if (key === "+" || key === "=") camera.zoomBy(1);
+    else if (key === "-") camera.zoomBy(-1);
 });
 window.addEventListener("keyup", (e) => {
-    held.delete(e.key.toLowerCase());
+    pressed.delete(e.key.toLowerCase());
     if (e.key === " ") input.spaceHeld = false;
 });
 window.addEventListener("blur", () => {
-    held.clear();
+    pressed.clear();
     input.spaceHeld = false;
 });
 
@@ -377,7 +555,7 @@ window.addEventListener("resize", resize);
 
 // Start
 
-selectTile(tiles.find((t) => t.type === tool.type)!);
+showSize();
 setMode("brush");
 setSpeed(matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
 showSeason(sim.clock.season);
@@ -385,19 +563,19 @@ showPopulation();
 showHistory();
 sim.warmUp();
 resize();
-camera.zoomTo(Math.max(2, Math.round(Math.max(view.width / 760, view.height / 480))));
+camera.zoomTo(Math.max(3, Math.round(Math.max(view.width / 300, view.height / 190))));
 
 let last = performance.now();
 
 function frame(now: number): void {
     const real = Math.min(0.1, (now - last) / 1000);
     last = now;
-    for (const key of held) camera.panBy(PAN[key][0] * real * 900, PAN[key][1] * real * 900);
+    for (const key of pressed) camera.panBy(PAN[key][0] * real * 900, PAN[key][1] * real * 900);
     refresh();
     sim.clock.settle(real);
     if (!holdingTime) for (let k = 0; k < speed; k++) sim.update(real);
     sim.updatePuffs(real);
-    painter.followSeason(sim.clock.year, 1500);
+    painter.update(sim.clock.year);
     scene.draw(ctx, camera, input.preview);
     showTime();
     requestAnimationFrame(frame);

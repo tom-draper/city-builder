@@ -1,58 +1,65 @@
-import { TILE_TYPES } from "./tiles";
+import { materialOf } from "./cell";
+import { MATERIALS } from "./materials";
 
 export type SaveData = {
-    version: 1;
+    version: 2;
     w: number;
     h: number;
-    /** Run-length encoded tiles: type, count, type, count... */
+    /** Every distinct cell value in the drawing. */
+    colours: number[];
+    /** Run-length encoded positions in `colours`: index, count, index, count... */
     runs: number[];
     hour: number;
     year: number;
 };
 
-const KEY = "city-builder/save";
+const KEY = "city-builder/pixels";
 
-export function encodeRuns(tiles: ArrayLike<number>): number[] {
+export function encodeRuns(cells: ArrayLike<number>): { colours: number[]; runs: number[] } {
+    const index = new Map<number, number>();
     const runs: number[] = [];
-    for (let i = 0; i < tiles.length; ) {
+    for (let i = 0; i < cells.length; ) {
         let n = 1;
-        while (i + n < tiles.length && tiles[i + n] === tiles[i]) n++;
-        runs.push(tiles[i], n);
+        while (i + n < cells.length && cells[i + n] === cells[i]) n++;
+        if (!index.has(cells[i])) index.set(cells[i], index.size);
+        runs.push(index.get(cells[i])!, n);
         i += n;
     }
-    return runs;
+    return { colours: [...index.keys()], runs };
 }
 
-export function decodeRuns(runs: number[], length: number): Uint8Array | null {
-    const tiles = new Uint8Array(length);
+export function decodeRuns(colours: number[], runs: number[], length: number): Uint32Array | null {
+    const valid = (c: number) => Number.isInteger(c) && c >= 0 && c <= 0xffffffff && materialOf(c) < MATERIALS;
+    if (!colours.every(valid)) return null;
+    const cells = new Uint32Array(length);
     let at = 0;
     for (let i = 0; i < runs.length; i += 2) {
-        const [type, n] = [runs[i], runs[i + 1]];
-        if (!Number.isInteger(type) || type < 0 || type >= TILE_TYPES) return null;
-        if (!Number.isInteger(n) || n < 1 || at + n > length) return null;
-        tiles.fill(type, at, at + n);
+        const colour = colours[runs[i]];
+        const n = runs[i + 1];
+        if (colour === undefined || !Number.isInteger(n) || n < 1 || at + n > length) return null;
+        cells.fill(colour, at, at + n);
         at += n;
     }
-    return at === length ? tiles : null;
+    return at === length ? cells : null;
 }
 
 /** Validates untrusted JSON, from storage or an opened file. */
-export function parseSave(text: string, w: number, h: number): { tiles: Uint8Array; hour: number; year: number } | null {
+export function parseSave(text: string, w: number, h: number): { cells: Uint32Array; hour: number; year: number } | null {
     try {
         const data = JSON.parse(text) as SaveData;
-        if (data?.version !== 1 || data.w !== w || data.h !== h || !Array.isArray(data.runs)) return null;
-        const tiles = decodeRuns(data.runs, w * h);
-        if (!tiles) return null;
+        if (data?.version !== 2 || data.w !== w || data.h !== h || !Array.isArray(data.runs) || !Array.isArray(data.colours)) return null;
+        const cells = decodeRuns(data.colours, data.runs, w * h);
+        if (!cells) return null;
         const wrap = (v: unknown, max: number, fallback: number) =>
             typeof v === "number" && Number.isFinite(v) && v >= 0 ? v % max : fallback;
-        return { tiles, hour: wrap(data.hour, 24, 9), year: wrap(data.year, 4, 0.5) };
+        return { cells, hour: wrap(data.hour, 24, 9), year: wrap(data.year, 4, 1.5) };
     } catch {
         return null;
     }
 }
 
-export function serialise(w: number, h: number, tiles: Uint8Array, hour: number, year: number): string {
-    const data: SaveData = { version: 1, w, h, runs: encodeRuns(tiles), hour, year };
+export function serialise(w: number, h: number, cells: Uint32Array, hour: number, year: number): string {
+    const data: SaveData = { version: 2, w, h, ...encodeRuns(cells), hour, year };
     return JSON.stringify(data);
 }
 
