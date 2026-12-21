@@ -44,21 +44,45 @@ export function inSeason(material: number, colour: number, x: number, y: number,
     return mix(mix(drawn, EARTH, autumn * 0.55), SNOW, snow * 0.78);
 }
 
-/** Keeps an offscreen copy of the drawing, one image pixel per drawn pixel, up to date. */
-export class Painter {
+/** An offscreen canvas with direct access to its pixels. */
+class Sheet {
     readonly canvas = document.createElement("canvas");
+    readonly px: Uint32Array;
     private readonly ctx: CanvasRenderingContext2D;
     private readonly image: ImageData;
-    private readonly px: Uint32Array;
+
+    constructor(w: number, h: number) {
+        this.canvas.width = w;
+        this.canvas.height = h;
+        this.ctx = this.canvas.getContext("2d")!;
+        this.image = this.ctx.createImageData(w, h);
+        this.px = new Uint32Array(this.image.data.buffer);
+    }
+
+    show(): void {
+        this.ctx.putImageData(this.image, 0, 0);
+    }
+}
+
+/** Keeps an offscreen copy of the drawing, one image pixel per drawn pixel, up to date. */
+export class Painter {
+    private readonly drawing: Sheet;
+    private readonly blank: Sheet;
     private revision = -1;
     private step = -1;
 
     constructor(private world: World) {
-        this.canvas.width = world.w;
-        this.canvas.height = world.h;
-        this.ctx = this.canvas.getContext("2d")!;
-        this.image = this.ctx.createImageData(world.w, world.h);
-        this.px = new Uint32Array(this.image.data.buffer);
+        this.drawing = new Sheet(world.w, world.h);
+        this.blank = new Sheet(world.w, world.h);
+    }
+
+    get canvas(): HTMLCanvasElement {
+        return this.drawing.canvas;
+    }
+
+    /** Only the paper nothing has been drawn on, clear everywhere else. */
+    get paper(): HTMLCanvasElement {
+        return this.blank.canvas;
     }
 
     update(year: number): void {
@@ -72,9 +96,12 @@ export class Painter {
             const c = cells[i];
             const x = i % w;
             const y = (i / w) | 0;
-            this.px[i] = c === 0 ? (x % 8 === 4 && y % 8 === 4 ? PAPER_DOT : PAPER) : inSeason(c >>> 24, c & 0xffffff, x, y, year);
+            const paper = x % 8 === 4 && y % 8 === 4 ? PAPER_DOT : PAPER;
+            this.drawing.px[i] = c === 0 ? paper : inSeason(c >>> 24, c & 0xffffff, x, y, year);
+            this.blank.px[i] = c === 0 ? paper : 0;
         }
-        this.ctx.putImageData(this.image, 0, 0);
+        this.drawing.show();
+        this.blank.show();
     }
 }
 
