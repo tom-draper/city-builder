@@ -43,3 +43,5 @@ npm run dev      # start a local server
 npm test         # run the tests
 npm run build    # type check and build into dist/
 ```
+
+Pull requests are tested and built automatically. Merging to `main` publishes the site.
