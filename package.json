@@ -3,13 +3,17 @@
   "version": "1.0.0",
   "description": "A browser-based pixel city builder game. Build roads, housing, parks, shops, forests and farms pixel-by-pixel and watch your creation slowly come to life with an animated population.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "ncc build ./src/app.ts -w -o build/"
+    "test": "vitest run",
+    "build": "tsc && vite build",
+    "dev": "vite",
+    "preview": "vite preview"
   },
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "@vercel/ncc": "^0.38.1",
-    "typescript": "^5.2.2"
+  "devDependencies": {
+    "@fontsource/jersey-15": "^5.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

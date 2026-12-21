@@ -2,83 +2,71 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Paint a small pixel city and watch it come to life." />
+    <meta name="theme-color" content="#2746c9" />
     <title>City Builder</title>
-    <link href="styles/style.css" rel="stylesheet" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%2374bd55' d='M0 0h8v8H0z'/><path fill='%23b5533c' d='M1 1h6v3H1z'/><path fill='%23f3e6cf' d='M1 4h6v3H1z'/><path fill='%236b4027' d='M3 5h2v2H3z'/></svg>" />
   </head>
   <body>
-    <div id="main">
-      <div id="canvas">
-        <!-- Script required in order to make ncc output work in a browser -->
-        <script>
-          var __dirname = "",
-            module = {};
-        </script>
-        <script src="./build/index.js"></script>
+    <canvas id="view" role="img" aria-label="City map. Drag to paint, use the arrow keys to move around."></canvas>
+
+    <section class="sky" aria-label="Time and season">
+      <div class="strip">
+        <canvas id="strip" width="144" height="26" aria-hidden="true"></canvas>
+        <input id="hour" type="range" min="0" max="23.9" step="0.1" aria-label="Time of day" />
       </div>
-      <div class="toolbar">
-        <div id="fill-active" class="fill-inactive">Fill Active</div>
-        <div class="buttons">
-          <div class="objects">
-            <button
-              id="road-btn"
-              onclick="document.setCurrentObj('road')"
-              class="active"
-            >
-              Road
-            </button>
-            <button id="grass-btn" onclick="document.setCurrentObj('grass')">
-              Grass
-            </button>
-            <button id="water-btn" onclick="document.setCurrentObj('water')">
-              Water
-            </button>
-            <button id="sand-btn" onclick="document.setCurrentObj('sand')">
-              Sand
-            </button>
-            <button id="forest-btn" onclick="document.setCurrentObj('forest')">
-              Forest
-            </button>
-            <button id="house-btn" onclick="document.setCurrentObj('house')">
-              House
-            </button>
-            <button id="farm-btn" onclick="document.setCurrentObj('farm')">
-              Farm
-            </button>
-            <button
-              id="supermarket-btn"
-              onclick="document.setCurrentObj('supermarket')"
-            >
-              Supermarket
-            </button>
-            <button
-              id="fishing-btn"
-              onclick="document.setCurrentObj('fishing')"
-            >
-              Fishing Hut
-            </button>
-            <button id="hedge-btn" onclick="document.setCurrentObj('hedge')">
-              Hedge
-            </button>
-            <button id="fence-btn" onclick="document.setCurrentObj('fence')">
-              Fence
-            </button>
-          </div>
-          <div class="tools">
-            <button id="fill-btn" onclick="document.toggleFill()">Fill</button>
-            <button
-              id="neutral-btn"
-              onclick="document.setCurrentObj('neutral')"
-            >
-              Eraser
-            </button>
-          </div>
-          <!-- <div class="settings">
-          <a id="donate-btn" target="_blank" href="https://ko-fi.com/tomdraper">Donate</a>
-        </div> -->
-        </div>
+      <div id="seasons" class="segments" role="group" aria-label="Season"></div>
+      <div class="row">
+        <p id="population"></p>
+        <div id="speeds" class="segments" role="group" aria-label="Speed"></div>
       </div>
+    </section>
+
+    <div class="corner">
+      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button popovertarget="menu">Menu</button>
     </div>
+
+    <div id="menu" popover>
+      <h2>Start again</h2>
+      <button id="new-town">Seaside town</button>
+      <button id="new-land">Random landscape</button>
+      <button id="new-blank">Blank paper</button>
+      <h2>Keep it</h2>
+      <button id="save-image">Save a picture</button>
+      <button id="save-file">Save to a file</button>
+      <button id="open-file">Open a file</button>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+      <h2>Controls</h2>
+      <dl>
+        <dt>Zoom</dt><dd>Scroll or pinch</dd>
+        <dt>Move around</dt><dd>Right-drag, two fingers, or WASD</dd>
+        <dt>Straight line</dt><dd>Hold Shift</dd>
+        <dt>Pick up a tile</dt><dd>Alt-click the map</dd>
+        <dt>Brush size</dt><dd>[ and ]</dd>
+        <dt>Pause</dt><dd>P</dd>
+      </dl>
+    </div>
+
+    <div id="toast" role="status"></div>
+
+    <section class="tray" aria-label="Paintbox">
+      <p id="hint"></p>
+      <div class="box">
+        <div class="tools">
+          <div id="modes" class="segments" role="group" aria-label="Brush shape"></div>
+          <div class="size" role="group" aria-label="Brush size">
+            <button id="smaller" aria-label="Smaller brush" title="Smaller brush ([)">-</button>
+            <output id="size"></output>
+            <button id="larger" aria-label="Larger brush" title="Larger brush (])">+</button>
+          </div>
+        </div>
+        <div id="palette" class="palette"></div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
