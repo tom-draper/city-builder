@@ -84,6 +84,7 @@ export class Scene {
         ctx.rect(0, 0, mapW, mapH);
         ctx.clip();
         this.drawWater(ctx, view);
+        this.drawClouds(ctx, view);
         this.drawLife(ctx, view);
         this.drawSky(ctx, view);
         this.drawWeather(ctx, view);
@@ -115,6 +116,21 @@ export class Scene {
             }
         }
         ctx.fill();
+    }
+
+    /** Cloud shadows on the ground. Paper with nothing drawn on it stays clean. */
+    private drawClouds(ctx: CanvasRenderingContext2D, v: View): void {
+        const { sim } = this;
+        const alpha = 0.1 * (1 - sim.clock.darkness) * (1 - sim.weather);
+        if (alpha <= 0.005) return;
+        const size = this.clouds.width;
+        const drift = Math.round(((sim.time * 2) % size) * v.scale) / v.scale;
+        ctx.globalAlpha = alpha;
+        for (let y = 0; y < v.y1; y += size) {
+            for (let x = drift - size; x < v.x1; x += size) ctx.drawImage(this.clouds, x, y, size, size);
+        }
+        ctx.globalAlpha = 1;
+        ctx.drawImage(this.painter.paper, 0, 0);
     }
 
     private drawLife(ctx: CanvasRenderingContext2D, v: View): void {
@@ -211,16 +227,6 @@ export class Scene {
             const flap = Math.sin(sim.time * 9 + b.phase) > 0.2 && Math.sin(sim.time * 0.9 + b.phase) > -0.3;
             ctx.drawImage(S.BIRD[flap ? 0 : 1], snap(b.x), snap(b.y));
         }
-
-        const size = this.clouds.width;
-        const drift = Math.round(((sim.time * 2) % size) * v.scale) / v.scale;
-        ctx.globalAlpha = 0.1 * (1 - sim.clock.darkness) * (1 - sim.weather);
-        if (ctx.globalAlpha > 0.005) {
-            for (let y = 0; y < v.y1; y += size) {
-                for (let x = drift - size; x < v.x1; x += size) ctx.drawImage(this.clouds, x, y, size, size);
-            }
-        }
-        ctx.globalAlpha = 1;
     }
 
     private drawWeather(ctx: CanvasRenderingContext2D, v: View): void {
