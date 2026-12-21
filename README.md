@@ -38,10 +38,10 @@ Hover over a tile in the palette to see its key.
 ## Running locally
 
 ```sh
-npm install
-npm run dev      # start a local server
-npm test         # run the tests
-npm run build    # type check and build into dist/
+pnpm install
+pnpm dev        # start a local server
+pnpm test       # run the tests
+pnpm build      # type check and build into dist/
 ```
 
 Pull requests are tested and built automatically. Merging to `main` publishes the site.
