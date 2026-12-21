@@ -24,20 +24,3 @@ export function shade(c: number, f: number): number {
 export function css(c: number): string {
     return `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`;
 }
-
-export const YEAR_STEPS = 128;
-
-/** Four season colours expanded into [step * shades + shade], blending around each change of season. */
-export function seasonal(colours: [string, string, string, string], shades: number[]): Uint32Array {
-    const keys = colours.map(hex);
-    const out = new Uint32Array(YEAR_STEPS * shades.length);
-    for (let s = 0; s < YEAR_STEPS; s++) {
-        const p = (s / YEAR_STEPS) * 4 - 0.5 + 4;
-        const from = Math.floor(p) % 4;
-        const f = p % 1;
-        const t = Math.min(1, Math.max(0, (f - 0.25) / 0.5));
-        const base = mix(keys[from], keys[(from + 1) % 4], t);
-        shades.forEach((f2, k) => (out[s * shades.length + k] = shade(base, f2)));
-    }
-    return out;
-}

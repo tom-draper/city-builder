@@ -34,9 +34,9 @@ export class Mover {
         this.face();
     }
 
-    advance(pixels: number): void {
+    advance(cells: number): void {
         if (this.done) return;
-        this.t += pixels / 8;
+        this.t += cells;
         while (this.t >= 1 && !this.done) {
             this.t -= 1;
             this.step++;
@@ -44,6 +44,24 @@ export class Mover {
         }
         if (this.done) this.t = 0;
         this.place();
+    }
+
+    /** Where something `behind` cells back along the path is, with corners rounded so diagonals look natural. */
+    trail(behind: number): { x: number; y: number } {
+        const s = this.step + this.t - behind;
+        const a = this.sample(s - 0.8);
+        const b = this.sample(s);
+        const c = this.sample(s + 0.8);
+        return { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };
+    }
+
+    private sample(at: number): { x: number; y: number } {
+        const s = Math.max(0, Math.min(this.path.length - 1, at));
+        const a = this.path[Math.floor(s)];
+        const b = this.path[Math.min(this.path.length - 1, Math.floor(s) + 1)];
+        const f = s % 1;
+        const [ax, ay] = [a % this.w, (a / this.w) | 0];
+        return { x: ax + ((b % this.w) - ax) * f + 0.5, y: ay + (((b / this.w) | 0) - ay) * f + 0.5 };
     }
 
     private face(): void {
@@ -58,7 +76,7 @@ export class Mover {
         const b = this.next ?? a;
         const ax = a % this.w;
         const ay = (a / this.w) | 0;
-        this.x = (ax + ((b % this.w) - ax) * this.t) * 8 + 4;
-        this.y = (ay + (((b / this.w) | 0) - ay) * this.t) * 8 + 4;
+        this.x = ax + ((b % this.w) - ax) * this.t + 0.5;
+        this.y = ay + (((b / this.w) | 0) - ay) * this.t + 0.5;
     }
 }

@@ -1,18 +1,21 @@
 import { type Camera } from "./render/camera";
 import type { Preview } from "./render/scene";
-import { brushOrigin, fillTiles, type Point, rectTiles, strokeTiles } from "./world/brush";
-import { T } from "./world/tiles";
+import { brushOrigin, fillCells, type Point, rectCells, strokeCells } from "./world/brush";
+import { type Stamp, stampOrigin } from "./world/stamp";
 import type { World } from "./world/world";
 
-export type Mode = "brush" | "box" | "fill";
+export type Mode = "brush" | "box" | "fill" | "stamp";
 
-export type Tool = { type: number; size: number; mode: Mode };
+/** `stamp` is the piece being placed, or null while waiting for one to be copied. */
+export type Tool = { ink: string | null; size: number; mode: Mode; stamp: { piece: Stamp; image: HTMLCanvasElement } | null };
 
 type Actions = {
-    paint(tiles: Set<number>, type: number): void;
+    paint(cells: Set<number>): void;
+    place(piece: Stamp, origin: Point): void;
+    copy(from: Point, to: Point): void;
     finish(): void;
     abandon(): void;
-    pickUp(type: number): void;
+    pickUp(at: Point): void;
 };
 
 type Drag =
@@ -40,14 +43,15 @@ export class MapInput {
     }
 
     get preview(): Preview | null {
-        const erase = this.tool.type === T.Empty;
+        const { ink, stamp, mode } = this.tool;
         if (this.drag?.kind === "box") {
             const { start: a, last: b } = this.drag;
-            return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1, erase };
+            return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1, ink: mode === "stamp" ? "#ffffff44" : ink };
         }
         if (!this.hover || this.drag?.kind === "pan" || this.drag?.kind === "pinch") return null;
+        if (mode === "stamp" && stamp) return { ...stampOrigin(stamp.piece, this.hover), w: stamp.piece.w, h: stamp.piece.h, ink: stamp.image };
         const size = this.tool.mode === "brush" ? this.tool.size : 1;
-        return { ...brushOrigin(this.hover, size), w: size, h: size, erase };
+        return { ...brushOrigin(this.hover, size), w: size, h: size, ink: mode === "stamp" ? "#ffffff44" : ink };
     }
 
     private device(e: MouseEvent): Point {
@@ -55,9 +59,9 @@ export class MapInput {
         return { x: e.clientX * ratio, y: e.clientY * ratio };
     }
 
-    private tile(p: Point): Point {
-        const at = this.cam.toArt(p.x, p.y);
-        return { x: Math.floor(at.x / 8), y: Math.floor(at.y / 8) };
+    private cell(p: Point): Point {
+        const at = this.cam.toCell(p.x, p.y);
+        return { x: Math.floor(at.x), y: Math.floor(at.y) };
     }
 
     private readonly down = (e: PointerEvent) => {
@@ -78,23 +82,27 @@ export class MapInput {
             return;
         }
         if (e.button !== 0) return;
-        const at = this.tile(p);
+        const at = this.cell(p);
         if (e.altKey) {
-            if (this.world.inside(at.x, at.y)) this.act.pickUp(this.world.at(at.x, at.y));
+            if (this.world.inside(at.x, at.y)) this.act.pickUp(at);
         } else if (this.tool.mode === "fill") {
-            this.act.paint(fillTiles(this.world, at), this.tool.type);
+            this.act.paint(fillCells(this.world, at));
             this.act.finish();
-        } else if (this.tool.mode === "box") {
+        } else if (this.tool.mode === "stamp" && this.tool.stamp) {
+            const { piece } = this.tool.stamp;
+            this.act.place(piece, stampOrigin(piece, at));
+            this.act.finish();
+        } else if (this.tool.mode !== "brush") {
             this.drag = { kind: "box", id: e.pointerId, start: at, last: at };
         } else {
             this.drag = { kind: "paint", id: e.pointerId, start: at, last: at, button: e.button };
-            this.act.paint(strokeTiles(this.world, at, at, this.tool.size), this.tool.type);
+            this.act.paint(strokeCells(this.world, at, at, this.tool.size));
         }
     };
 
     private readonly move = (e: PointerEvent) => {
         const p = this.device(e);
-        this.hover = e.pointerType === "touch" ? null : this.tile(p);
+        this.hover = e.pointerType === "touch" ? null : this.cell(p);
         const before = this.pointers.get(e.pointerId);
         if (!before) return;
         const { drag } = this;
@@ -113,7 +121,7 @@ export class MapInput {
             this.cam.panBy(p.x - before.x, p.y - before.y);
             return;
         }
-        const to = this.tile(p);
+        const to = this.cell(p);
         if (drag.kind === "paint") {
             if (e.shiftKey) {
                 if (Math.abs(to.x - drag.start.x) > Math.abs(to.y - drag.start.y)) to.y = drag.start.y;
@@ -121,7 +129,7 @@ export class MapInput {
             } else {
                 drag.start = to;
             }
-            this.act.paint(strokeTiles(this.world, drag.last, to, this.tool.size), this.tool.type);
+            this.act.paint(strokeCells(this.world, drag.last, to, this.tool.size));
             if (e.shiftKey) this.hover = to;
         }
         drag.last = to;
@@ -139,7 +147,10 @@ export class MapInput {
         if (drag.id !== e.pointerId) return;
         this.drag = null;
         this.el.classList.remove("panning");
-        if (drag.kind === "box") this.act.paint(rectTiles(this.world, drag.start, drag.last), this.tool.type);
+        if (drag.kind === "box") {
+            if (this.tool.mode === "stamp") this.act.copy(drag.start, drag.last);
+            else this.act.paint(rectCells(this.world, drag.start, drag.last));
+        }
         if (drag.kind !== "pan") this.act.finish();
     };
 
@@ -158,7 +169,7 @@ export class MapInput {
         if (steps === 0) return;
         this.wheel -= steps * 80;
         const p = this.device(e);
-        this.cam.zoomTo(this.cam.scale - Math.sign(steps), p.x, p.y);
+        this.cam.zoomBy(-steps, p.x, p.y);
     };
 
     private centre(): Point {

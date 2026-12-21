@@ -1,5 +1,3 @@
-import { css, hex, mix, shade } from "./colour";
-
 export type Facing = "right" | "down" | "left" | "up";
 export type Sprite = Record<Facing, HTMLCanvasElement>;
 
@@ -33,46 +31,27 @@ export function facing(dx: number, dy: number): Facing {
     return dx > 0 ? "right" : dx < 0 ? "left" : dy > 0 ? "down" : "up";
 }
 
-const CAR_COLOURS = ["#e2483d", "#2f7fd1", "#f4f1e6", "#f2b632", "#2f9e63", "#39424c", "#8fc7d8", "#e8793a"];
-const GLASS = "#2b3a49";
+export const CAR_COLOURS = ["#e2483d", "#2f7fd1", "#f4f1e6", "#f2b632", "#2f9e63", "#39424c", "#8fc7d8", "#e8793a"];
+export const GLASS = "#2b3a49";
 
-export const CARS = CAR_COLOURS.map((b) =>
-    sprite(["bbbbbb", "brrgbl", "brrgbl", "dddddd"], { b, r: css(mix(hex(b), hex("#ffffff"), 0.3)), d: css(shade(hex(b), 0.72)), g: GLASS, l: "#fff6cf" }),
-);
-export const VANS = CAR_COLOURS.map((b) =>
-    sprite(["wwwwwbb", "wwwwwgl", "wwwwwgl", "dddddbb"], { b, w: "#f7f4ea", d: "#c9c6bb", g: GLASS, l: "#fff6cf" }),
-);
+export const BOAT = sprite([".hhh.", "hdnhh", ".hhh."], { h: "#f7f4ea", d: "#b98a5a", n: "#e2483d" });
 
-export const BOAT = sprite(
-    [".hhhhhh..", "hddcchhh.", "hdncchhrh", "hddcchhh.", ".hhhhhh.."],
-    { h: "#f7f4ea", d: "#b98a5a", n: "#e2483d", c: "#2f5f86", r: "#e2483d" },
-);
+export const SHEEP = sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" });
+export const COW = sprite(["wkwb"], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" });
 
-export const SHEEP = sprite([".www.", "wwwwk", "wwwwk", ".k.k."], { w: "#fbf8ee", k: "#4a4440" });
-export const COW = sprite(["wwkkw.", "wkkwwb", "wwwwwb", "k...k."], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" });
-
-export const BIRD = [
-    sprite(["x...x", ".x.x.", "..x.."], { x: "#ffffff" }).right,
-    sprite([".....", "xx.xx", "..x.."], { x: "#ffffff" }).right,
-];
-export const BIRD_SHADOW = sprite([".....", "xxxxx", "..x.."], { x: "#000000" }).right;
+export const BIRD = [sprite(["x.x", ".x."], { x: "#ffffff" }).right, sprite(["...", "xxx"], { x: "#ffffff" }).right];
+export const BIRD_SHADOW = sprite(["...", "xxx"], { x: "#000000" }).right;
 
 const PLANE_ROWS = [
-    ".....ww........",
-    ".....www.......",
-    "......www......",
-    "......www......",
-    "c......www.....",
-    "cc.....www.....",
-    "ccwwwwwwwwwwww.",
-    "ccwsswsswsswggw",
-    "ccwwwwwwwwwwww.",
-    "cc.....ddd.....",
-    "c......ddd.....",
-    "......ddd......",
-    "......ddd......",
-    ".....ddd.......",
-    ".....dd........",
+    "....w....",
+    "....ww...",
+    "c....ww..",
+    "cwwwwwww.",
+    "cwswswsgw",
+    "cwwwwwww.",
+    "c....dd..",
+    "....dd...",
+    "....d....",
 ];
 export const PLANES = ["#e2483d", "#2746c9", "#2f9e63", "#f2a32b"].map((c) =>
     sprite(PLANE_ROWS, { c, w: "#ffffff", d: "#d5dbe2", s: "#8fb6cf", g: GLASS }),
