@@ -31,9 +31,9 @@
 
     <div id="menu" popover>
       <h2>Start again</h2>
+      <button id="new-blank">Blank canvas</button>
       <button id="new-town">Seaside town</button>
       <button id="new-land">Random landscape</button>
-      <button id="new-blank">Blank paper</button>
       <h2>Keep it</h2>
       <button id="save-image">Save a picture</button>
       <button id="save-file">Save to a file</button>
@@ -59,6 +59,10 @@
     <div id="toast" role="status"></div>
 
     <section class="tray" aria-label="Paintbox">
+      <div id="templates" role="group" aria-labelledby="templates-label" hidden>
+        <p id="templates-label">Draw anywhere, or start from a template</p>
+        <div id="template-list"></div>
+      </div>
       <p id="hint"></p>
       <div class="box">
         <div class="tools">

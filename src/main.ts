@@ -26,7 +26,7 @@ const MAX_BRUSH = 16;
 const world = new World();
 const saved = readStorage();
 const restored = saved ? parseSave(saved, world.w, world.h) : null;
-world.load(restored?.cells ?? generateTown(world.w, world.h));
+if (restored) world.load(restored.cells);
 const history = new History(world);
 const layout = new Layout(world);
 const sim = new Simulation(world, layout);
@@ -50,6 +50,7 @@ function refresh(): void {
     layout.update();
     sim.worldChanged();
     showPopulation();
+    showTemplates();
     saveSoon();
 }
 
@@ -377,21 +378,44 @@ function redo(): void {
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
+const isBlank = () => world.cells.every((c) => c === EMPTY);
+
 function replaceMap(next: Uint32Array, message: string): void {
+    const undoable = !isBlank();
     history.replace(next);
     refresh();
     sim.reset();
     sim.warmUp();
     showHistory();
     $("menu").hidePopover();
-    toast(message);
+    toast(undoable ? `${message} Undo brings your city back.` : message);
 }
 
-$("new-town").addEventListener("click", () => replaceMap(generateTown(world.w, world.h), "Back to the seaside town. Undo brings your city back."));
-$("new-land").addEventListener("click", () =>
-    replaceMap(generateLandscape(world.w, world.h, Math.floor(Math.random() * 1e6)), "New landscape. Undo brings your city back."),
-);
-$("new-blank").addEventListener("click", () => replaceMap(new Uint32Array(world.w * world.h), "Blank paper. Undo brings your city back."));
+const newTown = () => replaceMap(generateTown(world.w, world.h), "Seaside town.");
+const newLandscape = (seed: number) => replaceMap(generateLandscape(world.w, world.h, seed), "New landscape.");
+const randomSeed = () => Math.floor(Math.random() * 1e6);
+
+$("new-town").addEventListener("click", newTown);
+$("new-land").addEventListener("click", () => newLandscape(randomSeed()));
+$("new-blank").addEventListener("click", () => replaceMap(new Uint32Array(world.w * world.h), "Blank canvas."));
+
+function addTemplate(label: string, cells: Uint32Array, choose: () => void): void {
+    const sample = new World();
+    sample.load(cells);
+    const picture = new Painter(sample);
+    picture.update(sim.clock.year);
+    $("template-list").append(swatch(label, picture.canvas, choose));
+}
+
+/** Offers the templates for as long as nothing has been drawn. */
+function showTemplates(): void {
+    const blank = isBlank();
+    $("templates").hidden = !blank;
+    if (!blank || $("template-list").childElementCount > 0) return;
+    const seed = randomSeed();
+    addTemplate("Seaside town", generateTown(world.w, world.h), newTown);
+    addTemplate("Landscape", generateLandscape(world.w, world.h, seed), () => newLandscape(seed));
+}
 
 /** Screen pixels for each drawn pixel in a saved picture. */
 const PICTURE_SCALE = 6;
@@ -436,7 +460,7 @@ file.addEventListener("change", async () => {
         toast("That file is not a saved city. Choose a file made with Save to a file.");
         return;
     }
-    replaceMap(data.cells, "City opened. Undo brings the last one back.");
+    replaceMap(data.cells, "City opened.");
     sim.clock.hour = data.hour;
     sim.clock.year = data.year;
 });
@@ -560,6 +584,7 @@ setMode("brush");
 setSpeed(matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
 showSeason(sim.clock.season);
 showPopulation();
+showTemplates();
 showHistory();
 sim.warmUp();
 resize();
