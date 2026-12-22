@@ -46,6 +46,12 @@ let seenRevision = world.revision;
 /** Brings everything derived from the drawing up to date after an edit. */
 function refresh(): void {
     if (world.revision === seenRevision) return;
+    // Working out the city again takes several milliseconds, too long to do on
+    // every frame of a stroke, so it waits until the stroke is finished.
+    if (input.painting) {
+        $("templates").hidden = true;
+        return;
+    }
     seenRevision = world.revision;
     layout.update();
     sim.worldChanged();
