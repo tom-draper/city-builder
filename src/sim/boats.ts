@@ -33,6 +33,8 @@ export const BOATS: Record<BoatKind, Craft> = {
 export const FISHING_TOWN = 40;
 export const FERRY_TOWN = 90;
 export const SHIP_TOWN = 150;
+/** How far ships keep from a berth. */
+const BERTH_ROOM = 9;
 export const LINER_TOWN = 250;
 /** People it takes to keep each further boat. */
 const PER_BOAT = 9;
@@ -70,6 +72,8 @@ export class Harbour {
     berths: Berth[] = [];
     private deep: number[] = [];
     private rim: number[] = [];
+    /** Water depth as ships see it. */
+    private fairway = new Uint8Array(0);
 
     constructor(private sim: Simulation) {}
 
@@ -92,10 +96,18 @@ export class Harbour {
             if (ocean && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) this.rim.push(i);
         }
         this.findBerths();
+        // Ships stand well clear of the jetties, so to them the water there is shallow.
+        this.fairway = layout.depth.slice();
+        for (const berth of this.berths) {
+            const [cx, cy] = [Math.floor(berth.x), Math.floor(berth.y)];
+            for (let y = Math.max(0, cy - BERTH_ROOM); y <= Math.min(h - 1, cy + BERTH_ROOM); y++) {
+                for (let x = Math.max(0, cx - BERTH_ROOM); x <= Math.min(w - 1, cx + BERTH_ROOM); x++) this.fairway[y * w + x] = Math.min(this.fairway[y * w + x], 3);
+            }
+        }
 
         const taken = new Set<Berth>();
         for (const b of this.boats) {
-            if (!this.afloat(b.x, b.y) && !this.outside(b)) this.sink(b);
+            if (this.outside(b) ? this.rim.length === 0 : !this.afloat(b.x, b.y)) this.sink(b);
             if (b.done || !b.berth) continue;
             const old = b.berth;
             const near = this.berths.filter((n) => !taken.has(n) && n.ferry === old.ferry && Math.hypot(n.x - old.x, n.y - old.y) < 4);
@@ -132,13 +144,13 @@ export class Harbour {
     }
 
     /** Whether a straight line stays on water at least this deep. The map's edge counts as deep. */
-    private clear(a: Point, b: Point, depth: number): boolean {
-        const { layout, world } = this.sim;
+    private clear(a: Point, b: Point, depth: number, chart = this.sim.layout.depth): boolean {
+        const { world } = this.sim;
         const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
         for (let k = 0; k <= n; k++) {
             const x = Math.floor(a.x + ((b.x - a.x) * k) / (n || 1));
             const y = Math.floor(a.y + ((b.y - a.y) * k) / (n || 1));
-            if (world.inside(x, y) && layout.depth[y * world.w + x] < depth) return false;
+            if (world.inside(x, y) && chart[y * world.w + x] < depth) return false;
         }
         return true;
     }
@@ -272,7 +284,7 @@ export class Harbour {
             // By way of somewhere out in the middle, so it is not just a mast along the edge.
             const middle = pick(this.deep)!;
             const [mx, my] = [middle % w, (middle / w) | 0];
-            if (sim.layout.depth[middle] < 7 || Math.min(mx, my, w - mx, h - my) < 14 || sim.layout.watersAt[middle] !== sim.layout.watersAt[a]) continue;
+            if (this.fairway[middle] < 7 || Math.min(mx, my, w - mx, h - my) < 14 || sim.layout.watersAt[middle] !== sim.layout.watersAt[a]) continue;
             const [out, on] = [this.course(a, middle, 6), this.course(middle, b, 6)];
             if (!out || !on) continue;
             const path = [...out, ...on];
@@ -295,9 +307,9 @@ export class Harbour {
     /** A route over water as few straight legs as will do. */
     private course(from: number, to: number, depth: number): Point[] | null {
         const { sim } = this;
-        const { layout } = sim;
+        const chart = depth >= 5 ? this.fairway : sim.layout.depth;
         const cost: StepCost = (i) => {
-            const d = layout.depth[i];
+            const d = chart[i];
             if (d === 0 || (depth >= 5 && d < 4)) return Infinity;
             return d >= depth ? 1 : 1 + (depth - d) * 1.5;
         };
@@ -310,7 +322,7 @@ export class Harbour {
             let next = k + 1;
             for (let far = k + 4; far < points.length + 3; far += 4) {
                 const j = Math.min(far, points.length - 1);
-                if (!this.clear(points[k], points[j], depth)) break;
+                if (!this.clear(points[k], points[j], depth, chart)) break;
                 next = j;
             }
             legs.push(points[next]);
@@ -426,7 +438,9 @@ export class Harbour {
             return b.route.length === 0 ? this.arrive(b) : undefined;
         }
 
-        const off = turnTo(b.angle, Math.atan2(dy, dx));
+        // The last few yards are drifted. Steering at a point that close only circles it.
+        const drift = last && d < 3;
+        const off = drift ? 0 : turnTo(b.angle, Math.atan2(dy, dx));
         b.angle += Math.sign(off) * Math.min(Math.abs(off), craft.turn * dt);
         let want = craft.speed * Math.max(0.12, Math.cos(off));
         if (b.kind === "sail") {
@@ -443,14 +457,14 @@ export class Harbour {
         // Straight on if there is water there, or else along the route, or else along the shore.
         const [ax, ay] = [Math.cos(b.angle) * step, Math.sin(b.angle) * step];
         const [rx, ry] = [(dx / d) * step, (dy / d) * step];
-        const way = [[ax, ay], [rx, ry], [rx, 0], [0, ry]].find(([mx, my]) => !b.berth || (Math.abs(mx) + Math.abs(my) > step * 0.3 && this.afloat(b.x + mx, b.y + my)));
+        const way = [drift ? [rx, ry] : [ax, ay], [rx, ry], [rx, 0], [0, ry]].find(([mx, my]) => Math.abs(mx) + Math.abs(my) > step * 0.3 && (this.afloat(b.x + mx, b.y + my) || (!b.berth && this.outside({ x: b.x + mx, y: b.y + my }))));
         if (way) {
             b.x += way[0];
             b.y += way[1];
         } else if (step > 0) {
             const [cx, cy] = [Math.floor(b.x) + 0.5, Math.floor(b.y) + 0.5];
             Object.assign(b, { x: cx, y: cy, speed: 0 });
-            if (!this.sail(b, this.cellOf(b.route[b.route.length - 1]))) this.sink(b);
+            if (!b.berth || !this.sail(b, this.cellOf(b.route[b.route.length - 1]))) this.sink(b);
         }
     }
 
