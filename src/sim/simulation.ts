@@ -5,6 +5,7 @@ import type { World } from "../world/world";
 import { Harbour, type Boat } from "./boats";
 import { Clock } from "./clock";
 import { PathFinder } from "./path";
+import { Pets } from "./pets";
 import { People, type Resident, type Walker } from "./people";
 import { Airways, type Plane } from "./planes";
 import { Traffic, type Vehicle } from "./traffic";
@@ -24,6 +25,7 @@ export class Simulation {
     readonly habitat: Habitat;
     readonly wildlife: Wildlife;
     readonly wilds: Wilds;
+    readonly pets = new Pets(this);
     puffs: Puff[] = [];
     /** Seconds of simulated time, for animation. */
     time = 0;
@@ -119,6 +121,7 @@ export class Simulation {
         this.habitat.update();
         this.wildlife.worldChanged();
         this.wilds.worldChanged();
+        this.pets.worldChanged();
     }
 
     /** Removes everything alive, for when a different map is loaded. */
@@ -129,6 +132,7 @@ export class Simulation {
         this.harbour.reset();
         this.wildlife.reset();
         this.wilds.reset();
+        this.pets.reset();
         this.airways.reset();
         this.puffs = [];
         this.news = [];
@@ -148,6 +152,7 @@ export class Simulation {
         this.airways.update(dt);
         this.wildlife.update(dt);
         this.wilds.update(dt);
+        this.pets.update(dt);
         this.updateSmoke(dt);
     }
 
@@ -199,7 +204,7 @@ export class Simulation {
 
     /** How many of each wild thing live here, to be saved with the city. */
     get wild(): Record<string, number> {
-        const out: Record<string, number> = { herd: this.animals.length };
+        const out: Record<string, number> = { herd: this.animals.length, dog: this.pets.dogs, cat: this.pets.cats.length };
         for (const a of this.wilds.animals) if (a.going === null) out[a.kind] = (out[a.kind] ?? 0) + 1;
         for (const b of this.birds) if (b.kind !== "goose") out[b.kind] = (out[b.kind] ?? 0) + 1;
         return out;
@@ -210,6 +215,7 @@ export class Simulation {
         const { hour, year } = this.clock;
         this.wildlife.stock(wild);
         this.wilds.stock(wild);
+        this.pets.stock(wild);
         for (let k = 0; k < 250; k++) {
             this.update(0.1);
             this.updatePuffs(0.1);

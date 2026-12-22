@@ -41,6 +41,9 @@ export type Resident = {
     /** After a trip that could not be made, they stay in until this time. */
     rest: number;
     leaving: boolean;
+    /** How many times they have walked somewhere pretty, which is what makes people want a dog. */
+    walks: number;
+    dog: boolean;
 };
 
 type Ticket = { who: Resident; from: Bay; to: Bay; bus: Bus | null; since: number; then: () => void };
@@ -251,6 +254,8 @@ export class People {
                 fails: 0,
                 rest: 0,
                 leaving: false,
+                walks: 0,
+                dog: false,
             });
         }
         this.residents.push(...family);
@@ -469,6 +474,7 @@ export class People {
         r.inside = to.inside;
         r.fails = 0;
         if (to.inside) this.unseat(r);
+        if (to.errand === "stroll") r.walks++;
         if (to.errand === "boat" && !this.sim.castOff(r)) r.until = 0;
         if (to.errand === "fly" && !this.sim.takeOff(r)) r.until = 0;
     }
@@ -688,6 +694,7 @@ export class People {
     /** What somebody on the street is up to, for the readout. */
     describe(p: Walker): string {
         if (this.tickets.some((t) => t.who === p.who && !t.bus) && p.mover.done) return "Waiting for the bus";
+        if (this.sim.pets.walked(p.who)) return "Walking the dog";
         if (p.mover.done && p.who.errand === "stroll") return "Enjoying the view";
         return GOING[p.who.errand];
     }

@@ -52,6 +52,9 @@ export function vehicle(kind: VehicleKind, colour: number): string[] {
 
 export const TRACTOR = sprite(["kk.k.", "drgrn", "kk.k."], { k: "#2c2a28", d: "#8a6a4a", r: "#c8372d", g: GLASS, n: "#e2483d" });
 
+export const DOGS = ["#e8d6b3", "#6b4a33", "#2f2a2a", "#c98a4b", "#fbf8ee"];
+export const CATS = ["#e08a3c", "#3a3638", "#a7a3a0", "#fbf8ee"];
+
 /** Each kind of animal, grown and young. */
 export const ANIMALS: Record<AnimalKind | WildKind, [Sprite, Sprite]> = {
     sheep: [sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" }), sprite(["wk"], { w: "#ffffff", k: "#6b625c" })],

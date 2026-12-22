@@ -159,6 +159,19 @@ export class Scene {
             ctx.globalAlpha = 1;
         }
 
+        for (const c of sim.pets.cats) {
+            if (c.indoors || !seen(v, c.x, c.y, 2)) continue;
+            const x = snap(c.x - 0.5);
+            const y = snap(c.y);
+            ctx.fillStyle = "rgba(20,40,30,0.25)";
+            ctx.fillRect(x, y + 0.5, 1, 0.3);
+            ctx.fillStyle = S.CATS[c.coat];
+            ctx.fillRect(x, y, 1, 0.5);
+            // Head up, and the tail too.
+            ctx.fillRect(c.left ? x - 0.2 : x + 0.7, y - 0.3, 0.5, 0.5);
+            ctx.fillRect(c.left ? x + 0.9 : x - 0.1, y - 0.5, 0.2, 0.6);
+        }
+
         // Tractors only come out for a farmer.
         for (const t of sim.people.farmed ? sim.traffic.tractors : []) {
             if (!seen(v, t.x, t.y, 5)) continue;
@@ -181,9 +194,9 @@ export class Scene {
             ctx.fillRect(x, y, 0.8, 0.6);
             ctx.fillStyle = S.SHIRTS[who.shirt];
             ctx.fillRect(x, y + 0.6, 0.8, tall - 0.6);
-            if (who.errand === "stroll" && who.seed > 0.7 && !who.child) {
+            if (sim.pets.walked(who)) {
                 const dog = m.trail(1.3);
-                ctx.fillStyle = who.seed > 0.85 ? "#6b4a33" : "#e8d6b3";
+                ctx.fillStyle = S.DOGS[Math.floor(who.seed * S.DOGS.length)];
                 ctx.fillRect(snap(dog.x - 0.1), snap(dog.y + 0.1), 0.8, 0.5);
             }
             if (sim.weather > 0.35 && who.seed > 0.25) {
