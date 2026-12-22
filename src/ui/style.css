@@ -395,6 +395,30 @@ button:disabled {
     color: var(--ink);
 }
 
+/* Tabs that sit on top of the tiles they open, like folder tabs. */
+.groups {
+    display: flex;
+    margin-bottom: -6px;
+}
+
+.groups button {
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 19px;
+}
+
+.groups button:hover {
+    background: var(--cobalt-light);
+}
+
+.groups button[aria-pressed="true"] {
+    background: var(--cobalt-deep);
+}
+
+.groups button[aria-pressed="true"]:focus-visible {
+    outline-color: var(--paper);
+}
+
 .palette {
     display: flex;
     gap: 14px;
