@@ -39,7 +39,8 @@ const painter = new Painter(world);
 const scene = new Scene(world, layout, sim, painter);
 const camera = new Camera(world.w, world.h);
 const view = $<HTMLCanvasElement>("view");
-const ctx = view.getContext("2d", { alpha: false })!;
+// Desynchronized skips a step of the compositor, so paint appears under the pointer sooner.
+const ctx = view.getContext("2d", { alpha: false, desynchronized: true })!;
 
 let seenRevision = world.revision;
 
