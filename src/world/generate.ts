@@ -230,8 +230,7 @@ function airport(s: Sheet): void {
 
 function farm(s: Sheet): void {
     s.build("barn", 238, 166);
-    s.outline(236, 168, 42, 27, FENCE);
-    s.box(246, 168, 3, 1, speckle(GRASS, 0, 0));
+    s.outline(236, 167, 42, 28, FENCE);
     const rows: [number, number, string, string][] = [
         [284, 154, "#d9b84a", "#b9973a"],
         [284, 176, "#9fc13d", "#7f9f30"],
@@ -242,6 +241,16 @@ function farm(s: Sheet): void {
         }
     }
     s.build("house", 262, 164, { roof: "#8a5a3c", wall: "#ffffff" });
+}
+
+/** Clears the woods out of the farm's fence, but for a little shade. */
+function paddock(s: Sheet): void {
+    for (let y = 168; y < 194; y++) {
+        for (let x = 237; x < 277; x++) if (s.material(x, y) === M.Tree) s.dot(x, y, speckle(GRASS, x, y));
+    }
+    s.box(246, 167, 3, 1, speckle(GRASS, 0, 0));
+    s.tree(269, 187, 2.8);
+    s.tree(242, 189, 2.2);
 }
 
 /** The city that greets a new visitor. Every pixel of it can be redrawn. */
@@ -298,5 +307,6 @@ export function generateTown(w: number, h: number): Uint32Array {
     s.box(157, 178, 67, 2, PAVING, true);
     farm(s);
     forest(s, 5, 0.57);
+    paddock(s);
     return s.cells;
 }

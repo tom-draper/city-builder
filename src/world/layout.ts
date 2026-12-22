@@ -47,7 +47,11 @@ const AIRSIDE = 14;
 const FARMLAND = 70;
 /** How far a building can be from a road and still have cars. */
 const DRIVEWAY = 14;
+/** How far a herd strays from its barn over open grass, and inside a fence. */
 const GRAZING = 16;
+const PADDOCK = 90;
+/** Anything bigger than this is countryside rather than a pen. */
+const PEN_CELLS = 5000;
 
 const DX = [1, 0, -1, 0];
 const DY = [0, 1, 0, -1];
@@ -315,24 +319,68 @@ export class Layout {
         }
     }
 
+    /** Grass round a barn. If any of it is properly fenced in, the herd keeps to that and has the run of all of it. */
     private findPasture(): void {
         const { tiles } = this.world;
         this.pasture.fill(0);
         this.herdAt.fill(-1);
+        const doorsteps: [number, number][] = [];
+        for (let i = 0; i < tiles.length; i++) {
+            if (tiles[i] === M.Barn) this.around(i, (j) => void (tiles[j] === M.Grass && doorsteps.push([j, this.buildingAt[i]])));
+        }
+        if (doorsteps.length === 0) return;
+
+        const penned = this.findPens(doorsteps);
+        const withPen = new Set(doorsteps.filter(([j]) => penned.has(j)).map(([, barn]) => barn));
         let edge: number[] = [];
-        for (let i = 0; i < tiles.length; i++) if (tiles[i] === M.Barn) edge.push(i);
-        for (let step = 0; step < GRAZING; step++) {
+        for (const [j, barn] of doorsteps) {
+            if (this.pasture[j] || (withPen.has(barn) && !penned.has(j))) continue;
+            this.pasture[j] = 1;
+            this.herdAt[j] = barn;
+            edge.push(j);
+        }
+        for (let step = 2; edge.length > 0 && step <= PADDOCK; step++) {
             const next: number[] = [];
             for (const i of edge) {
+                if (step > GRAZING && !withPen.has(this.herdAt[i])) continue;
                 this.around(i, (j) => {
                     if (this.pasture[j] || tiles[j] !== M.Grass) return;
-                    this.pasture[j] = step + 1;
-                    this.herdAt[j] = tiles[i] === M.Barn ? this.buildingAt[i] : this.herdAt[i];
+                    this.pasture[j] = step;
+                    this.herdAt[j] = this.herdAt[i];
                     next.push(j);
                 });
             }
             edge = next;
         }
+    }
+
+    /** The cells inside a closed ring of fence or hedge, out of those that can be reached from beside a barn. */
+    private findPens(doorsteps: [number, number][]): Set<number> {
+        const { tiles } = this.world;
+        const pens = new Set<number>();
+        const outside = new Set<number>();
+        const seen = new Set<number>();
+        for (const [start] of doorsteps) {
+            if (seen.has(start)) continue;
+            const inside = [start];
+            seen.add(start);
+            let fenced = false;
+            let open = false;
+            for (let k = 0; k < inside.length && !open; k++) {
+                this.around(inside[k], (j) => {
+                    if (tiles[j] === M.Fence || tiles[j] === M.Hedge) fenced = true;
+                    else if (tiles[j] === M.Empty || outside.has(j)) open = true;
+                    else if (!seen.has(j) && this.buildingAt[j] < 0 && tiles[j] !== M.Water) {
+                        seen.add(j);
+                        inside.push(j);
+                    }
+                });
+                if (inside.length > PEN_CELLS) open = true;
+            }
+            if (open) for (const i of inside) outside.add(i);
+            else if (fenced) for (const i of inside) pens.add(i);
+        }
+        return pens;
     }
 
     /** Crops and bare soil side by side make a field, once there is a barn to work it from. */

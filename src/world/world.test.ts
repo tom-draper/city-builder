@@ -152,6 +152,17 @@ describe("layout", () => {
         expect([pasture[7], pasture[9]]).toEqual([6, 0]);
     });
 
+    it("keeps a herd in its paddock when the barn has one", () => {
+        const world = new World(100, 80);
+        box(world, 0, 0, 100, 80, GRASS);
+        box(world, 40, 20, 41, 31, cell(M.Fence, 0));
+        box(world, 41, 21, 39, 29, GRASS);
+        box(world, 50, 14, 8, 7, cell(M.Barn, 0));
+        const { pasture } = new Layout(world);
+        const at = (x: number, y: number) => pasture[y * 100 + x] > 0;
+        expect([at(54, 25), at(79, 49), at(54, 12), at(45, 16)]).toEqual([true, true, false, false]);
+    });
+
     it("works out what a building is for", () => {
         const world = new World(160, 60);
         const window = (x: number, y: number, w: number) => box(world, x, y, w, 1, cell(M.Window, 0));
