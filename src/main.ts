@@ -25,7 +25,11 @@ const MAX_BRUSH = 16;
 
 const world = new World();
 const saved = readStorage();
-const restored = saved ? parseSave(saved, world.w, world.h) : null;
+const parsed = saved ? parseSave(saved, world.w, world.h) : null;
+// Earlier versions opened on the seaside town and saved it. Left as it was, it
+// is not anyone's own work, so it gives way to the blank canvas.
+const untouched = (cells: Uint32Array) => generateTown(world.w, world.h).every((c, i) => c === cells[i]);
+const restored = parsed && !untouched(parsed.cells) ? parsed : null;
 if (restored) world.load(restored.cells);
 const history = new History(world);
 const layout = new Layout(world);
