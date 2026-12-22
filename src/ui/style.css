@@ -314,10 +314,13 @@ button:disabled {
     font-size: 26px;
 }
 
+/* One width for every group and the stamps, so nothing moves when another one opens. */
 .paints {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    width: 622px;
+    max-width: 100%;
     min-width: 0;
 }
 
@@ -420,6 +423,7 @@ button:disabled {
 /* The tile groups sit beside the tiles they open, so they cost no extra row. */
 .shelf {
     display: flex;
+    height: 73px;
     gap: 6px;
     min-width: 0;
 }
@@ -487,6 +491,7 @@ button:disabled {
 .eraser {
     position: sticky;
     right: -6px;
+    margin-left: auto;
     background: var(--cobalt-deep);
 }
 
@@ -495,12 +500,12 @@ button:disabled {
 }
 
 #stamps {
-    gap: 4px;
+    gap: 0;
 }
 
 #stamps .swatch {
     min-width: 66px;
-    min-height: 66px;
+    min-height: 61px;
 }
 
 #stamps canvas {
