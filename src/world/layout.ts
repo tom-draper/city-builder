@@ -262,14 +262,16 @@ export class Layout {
             const pane = new Set(c);
             return n + c.filter((i) => !pane.has(i - 1) && !pane.has(i - w)).length;
         }, 0);
-        const people = { home: Math.ceil(g.length / 40) + rooms * 2, flats: Math.ceil(g.length / 40) + rooms * 2, shop: 2, barn: 1 };
-        const jobs = { home: 0, flats: 0, shop: 2 + Math.ceil(g.length / 50), office: floors * 4, factory: Math.ceil(g.length / 20), hall: 2, barn: 2, terminal: 0 };
+        // Nobody moves into a sketch. A home needs a door and enough size to be a building.
+        const liveable = doors.length > 0 && g.length >= 12;
+        const people = { home: Math.min(10, 1 + rooms * 2), flats: rooms * 2, shop: 1, barn: 2 };
+        const jobs = { home: 0, flats: 0, shop: 4 + Math.ceil(g.length / 25), office: floors * 6, factory: Math.ceil(g.length / 10), hall: 5, barn: 2, terminal: 0 };
         return {
             kind,
             key: g[0],
             cells: g.length,
             doors: doors.length > 0 ? doors : [this.outside(g)],
-            people: people[kind as keyof typeof people] ?? 0,
+            people: liveable ? (people[kind as keyof typeof people] ?? 0) : 0,
             jobs: jobs[kind],
         };
     }
@@ -417,7 +419,7 @@ export class Layout {
         if (!terminal) return;
         const big = terminal.cells >= AIRPORT_BUILDING && strip.length >= AIRPORT_RUNWAY;
         strip.service = big ? "airport" : "airfield";
-        Object.assign(terminal, { kind: "terminal", people: 0, jobs: Math.ceil(terminal.cells / (big ? 20 : 40)) });
+        Object.assign(terminal, { kind: "terminal", people: 0, jobs: Math.ceil(terminal.cells / (big ? 12 : 25)) });
 
         const paved = new Set(group);
         for (const i of group) {

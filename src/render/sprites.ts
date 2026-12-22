@@ -1,3 +1,5 @@
+import type { VehicleKind } from "../sim/traffic";
+
 export type Facing = "right" | "down" | "left" | "up";
 export type Sprite = Record<Facing, HTMLCanvasElement>;
 
@@ -33,6 +35,18 @@ export function facing(dx: number, dy: number): Facing {
 
 export const CAR_COLOURS = ["#e2483d", "#2f7fd1", "#f4f1e6", "#f2b632", "#2f9e63", "#39424c", "#8fc7d8", "#e8793a"];
 export const GLASS = "#2b3a49";
+
+/** The colours of a vehicle from its front bumper back. */
+export function vehicle(kind: VehicleKind, colour: number): string[] {
+    const body = CAR_COLOURS[colour];
+    if (kind === "taxi") return ["#f7c531", GLASS, "#f7c531"];
+    if (kind === "van") return [body, GLASS, "#f7f4ea", "#f7f4ea"];
+    if (kind === "lorry") return [body, GLASS, "#d9d4c5", "#ece7d8", "#d9d4c5"];
+    if (kind === "bus") return [GLASS, "#d8342b", "#ffe9c4", "#d8342b", "#ffe9c4", "#d8342b"];
+    return [body, GLASS, body];
+}
+
+export const TRACTOR = sprite(["kk.k.", "drgrn", "kk.k."], { k: "#2c2a28", d: "#8a6a4a", r: "#c8372d", g: GLASS, n: "#e2483d" });
 
 export const BOAT = sprite([".hhh.", "hdnhh", ".hhh."], { h: "#f7f4ea", d: "#b98a5a", n: "#e2483d" });
 

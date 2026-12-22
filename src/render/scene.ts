@@ -1,4 +1,5 @@
 import type { Simulation } from "../sim/simulation";
+import type { Vehicle } from "../sim/traffic";
 import { colourOf, formatColour } from "../world/cell";
 import type { Layout } from "../world/layout";
 import { fractalNoise, hash } from "../world/random";
@@ -166,27 +167,45 @@ export class Scene {
             ctx.drawImage(img, x, y);
         }
 
+        // Tractors only come out for a farmer.
+        for (const t of sim.people.farmed ? sim.traffic.tractors : []) {
+            if (!seen(v, t.x, t.y, 5)) continue;
+            const img = t.dx > 0 ? S.TRACTOR.right : S.TRACTOR.left;
+            ctx.drawImage(img, snap(t.x - img.width / 2), snap(t.y - img.height / 2));
+        }
+
         for (const p of sim.walkers) {
             const m = p.mover;
             if (!seen(v, m.x, m.y, 2)) continue;
+            const { who } = p;
             // Everyone keeps a little to one side, so couples and crowds do not stack.
-            const x = snap(m.x + ((p.home % 5) - 2) * 0.12 - 0.4);
+            const x = snap(m.x + (who.seed - 0.5) * 0.5 - 0.4);
             const step = !m.done && (sim.time * p.speed) % 1 < 0.5 ? 0.12 : 0;
-            const y = snap(m.y - 0.9 - step);
+            const tall = who.child ? 1.1 : 1.5;
+            const y = snap(m.y + 0.6 - tall - step);
             ctx.fillStyle = "rgba(20,30,40,0.28)";
             ctx.fillRect(x + 0.2, snap(m.y + 0.5), 0.8, 0.3);
-            ctx.fillStyle = S.SKINS[p.skin];
+            ctx.fillStyle = S.SKINS[who.skin];
             ctx.fillRect(x, y, 0.8, 0.6);
-            ctx.fillStyle = S.SHIRTS[p.shirt];
-            ctx.fillRect(x, y + 0.6, 0.8, 0.9);
+            ctx.fillStyle = S.SHIRTS[who.shirt];
+            ctx.fillRect(x, y + 0.6, 0.8, tall - 0.6);
+            if (who.errand === "stroll" && who.seed > 0.7 && !who.child) {
+                const dog = m.trail(1.3);
+                ctx.fillStyle = who.seed > 0.85 ? "#6b4a33" : "#e8d6b3";
+                ctx.fillRect(snap(dog.x - 0.1), snap(dog.y + 0.1), 0.8, 0.5);
+            }
+            if (sim.weather > 0.35 && who.seed > 0.25) {
+                ctx.fillStyle = S.SHIRTS[(who.shirt + 3) % 8];
+                ctx.fillRect(x - 0.5, y - 0.6, 1.8, 0.5);
+                ctx.fillRect(x - 0.1, y - 0.9, 1, 0.4);
+            }
         }
 
         for (const c of sim.cars) {
             const m = c.mover;
-            if (!seen(v, m.x, m.y, 5)) continue;
-            const body = c.van ? "#f7f4ea" : S.CAR_COLOURS[c.colour];
-            const cells = c.van ? [S.CAR_COLOURS[c.colour], S.GLASS, body, body] : [body, S.GLASS, body];
-            const at = cells.map((_, k) => m.trail(k));
+            if (!seen(v, m.x, m.y, 7)) continue;
+            const cells = S.vehicle(c.kind, c.colour);
+            const at = cells.map((_, k) => this.along(c, k));
             ctx.fillStyle = "rgba(10,16,24,0.3)";
             for (const p of at) dot(p.x + 0.3, p.y + 0.4);
             // Back to front, so the bonnet always sits on top in a bend.
@@ -195,6 +214,12 @@ export class Scene {
                 dot(at[k].x, at[k].y);
             }
         }
+    }
+
+    /** Where a point `behind` the front bumper is, allowing for cars pulled in at the kerb. */
+    private along(c: Vehicle, behind: number): { x: number; y: number } {
+        const at = c.mover.trail(behind);
+        return { x: at.x + c.mover.dy * c.side * 0.9, y: at.y - c.mover.dx * c.side * 0.9 };
     }
 
     private drawSky(ctx: CanvasRenderingContext2D, v: View): void {
@@ -283,7 +308,7 @@ export class Scene {
             };
             for (const p of layout.lamps) spot(this.glowOf(p.cells[0]), p.x, p.y, 6 + Math.sqrt(p.cells.length) * 3, night * 0.75);
             for (const g of layout.windows) if (this.roomLit(g.cells[0])) spot(this.roomGlow, g.x, g.y + 1, 4 + g.cells.length * 0.4, night * 0.3);
-            for (const c of sim.cars) spot(this.carGlow, c.mover.x + c.mover.dx * 3.5, c.mover.y + c.mover.dy * 3.5, 5, night * 0.8);
+            for (const c of sim.cars) if (!c.parked || c.dwell > 0) spot(this.carGlow, c.mover.x + c.mover.dx * 3.5, c.mover.y + c.mover.dy * 3.5, 5, night * 0.8);
             for (const b of sim.boats) spot(this.lampGlow, b.mover.x, b.mover.y, 6, night * 0.6);
             for (const p of sim.planes) spot(this.carGlow, p.x, p.y, 8, night * 0.7);
         }
@@ -304,9 +329,14 @@ export class Scene {
         return glow;
     }
 
-    /** One room in five stays dark, and there are always a few night owls. */
+    /** Lights are on where somebody is in, and shops keep a few on for show. Empty buildings stay dark. */
     private roomLit(i: number): boolean {
+        const { people } = this.sim;
         const seed = hash(i, 0, 72);
+        const k = this.layout.buildingAt[i];
+        const { people: room } = this.layout.buildings[k];
+        if (!people.uses(k)) return false;
+        if (room > 2 && hash(i, 1, 73) > (1.4 * people.inside[k]) / room) return false;
         return seed >= 0.2 && lit(seed, this.sim.clock.hour, seed > 0.92);
     }
 
@@ -342,7 +372,8 @@ export class Scene {
             ctx.beginPath();
             for (const c of sim.cars) {
                 const { dx, dy } = c.mover;
-                const at = c.mover.trail(forward ? 0 : c.van ? 3 : 2);
+                if (c.parked && c.dwell <= 0) continue;
+                const at = this.along(c, forward ? 0 : c.length - 1);
                 const d = forward ? 0.35 : -0.35;
                 for (const side of [-0.35, 0.35]) ctx.rect(at.x + dx * d + dy * side - 0.15, at.y + dy * d + dx * side - 0.15, 0.3, 0.3);
             }

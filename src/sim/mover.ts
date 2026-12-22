@@ -27,11 +27,13 @@ export class Mover {
         return this.step >= this.path.length - 1;
     }
 
-    follow(path: number[]): void {
+    /** Starts a new path, from partway along it if the first few tiles are only there to trail over. */
+    follow(path: number[], step = 0): void {
         this.path = path;
-        this.step = 0;
+        this.step = step;
         this.t = 0;
         this.face();
+        this.place();
     }
 
     advance(cells: number): void {
