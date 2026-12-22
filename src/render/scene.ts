@@ -150,7 +150,7 @@ export class Scene {
             const kind = S.ANIMALS[a.kind][a.young > 0 ? 1 : 0];
             const img = a.left ? kind.left : kind.right;
             const x = snap(a.x - img.width / 2);
-            const y = snap(a.y + 0.5 - img.height);
+            const y = snap(a.y + ("lying" in a && a.lying ? 0.8 : 0.5) - img.height);
             // Under the trees there is only a glimpse of them.
             ctx.globalAlpha = sim.world.at(Math.floor(a.x), Math.floor(a.y)) === M.Tree ? 0.4 : 1;
             ctx.fillStyle = "rgba(20,40,30,0.25)";
