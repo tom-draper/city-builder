@@ -128,13 +128,23 @@ export class MapInput {
         }
         const to = this.cell(p);
         if (drag.kind === "paint") {
+            // The browser hands over one move per frame, but keeps every position the
+            // pointer passed through, so a quick curve stays a curve.
+            const path = e.shiftKey ? [] : (e.getCoalescedEvents?.() ?? []).map((c) => this.cell(this.device(c)));
             if (e.shiftKey) {
                 if (Math.abs(to.x - drag.start.x) > Math.abs(to.y - drag.start.y)) to.y = drag.start.y;
                 else to.x = drag.start.x;
             } else {
                 drag.start = to;
             }
-            this.act.paint(strokeCells(this.world, drag.last, to, this.tool.size));
+            const cells = new Set<number>();
+            let from = drag.last;
+            for (const step of [...path, to]) {
+                if (step.x === from.x && step.y === from.y && cells.size > 0) continue;
+                for (const i of strokeCells(this.world, from, step, this.tool.size)) cells.add(i);
+                from = step;
+            }
+            this.act.paint(cells);
             if (e.shiftKey) this.hover = to;
         }
         drag.last = to;
