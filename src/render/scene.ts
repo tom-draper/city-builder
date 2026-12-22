@@ -2,6 +2,7 @@ import { BOATS, type Boat } from "../sim/boats";
 import type { Plane } from "../sim/planes";
 import type { Simulation } from "../sim/simulation";
 import type { Vehicle } from "../sim/traffic";
+import type { Bird } from "../sim/wildlife";
 import { colourOf, formatColour } from "../world/cell";
 import type { Layout } from "../world/layout";
 import { fractalNoise, hash } from "../world/random";
@@ -145,12 +146,13 @@ export class Scene {
 
         for (const a of sim.animals) {
             if (!seen(v, a.x, a.y, 3)) continue;
-            const kind = a.sheep ? S.SHEEP : S.COW;
+            if (a.indoors) continue;
+            const kind = S.ANIMALS[a.kind][a.young > 0 ? 1 : 0];
             const img = a.left ? kind.left : kind.right;
             const x = snap(a.x - img.width / 2);
-            const y = snap(a.y - 0.5);
+            const y = snap(a.y + 0.5 - img.height);
             ctx.fillStyle = "rgba(20,40,30,0.25)";
-            ctx.fillRect(x, y + 1, img.width, 0.4);
+            ctx.fillRect(x, y + img.height, img.width, 0.4);
             ctx.drawImage(img, x, y);
         }
 
@@ -234,13 +236,36 @@ export class Scene {
             this.drawPropellers(ctx, p, snap);
         }
 
-        ctx.globalAlpha = 0.16;
-        for (const b of sim.birds) ctx.drawImage(S.BIRD_SHADOW, snap(b.x + 2), snap(b.y + 5));
+        const birds = sim.birds.filter((b) => seen(v, b.x, b.y, 16));
+        ctx.globalAlpha = 0.18;
+        for (const b of birds) if (b.height > 0.5) ctx.drawImage(S.BIRD_SHADOW, snap(b.x + b.height * 0.4), snap(b.y + b.height * 0.8));
         ctx.globalAlpha = 1;
-        for (const b of sim.birds) {
-            const flap = Math.sin(sim.time * 9 + b.phase) > 0.2 && Math.sin(sim.time * 0.9 + b.phase) > -0.3;
-            ctx.drawImage(S.BIRD[flap ? 0 : 1], snap(b.x), snap(b.y));
+        for (const b of birds) {
+            if (b.height > 0.5) {
+                const [up, level] = S.BIRDS[b.kind];
+                // Gulls mostly glide, and small birds never stop flapping.
+                const beat = b.kind === "songbird" ? 16 : b.kind === "gull" ? 6 : 9;
+                const glide = b.kind === "gull" && Math.sin(sim.time * 0.8 + b.phase) < 0.5;
+                const img = !glide && Math.sin(sim.time * beat + b.phase) > 0.1 ? up : level;
+                ctx.drawImage(img, snap(b.x - img.width / 2), snap(b.y - img.height / 2));
+                continue;
+            }
+            this.drawSitting(ctx, b, snap);
         }
+    }
+
+    private drawSitting(ctx: CanvasRenderingContext2D, b: Bird, snap: (n: number) => number): void {
+        const left = b.vx < 0;
+        if (b.kind === "duck") {
+            ctx.fillStyle = b.small ? "#f2d24b" : "#8a6f55";
+            ctx.fillRect(snap(b.x - 0.5), snap(b.y - 0.3), b.small ? 0.7 : 1.4, 0.7);
+            if (b.small) return;
+            ctx.fillStyle = b.phase > 3 ? "#2f7d4f" : "#6d5642";
+            ctx.fillRect(snap(b.x + (left ? -0.9 : 0.7)), snap(b.y - 0.7), 0.7, 0.7);
+            return;
+        }
+        ctx.fillStyle = b.kind === "gull" ? "#ffffff" : "#2f2a33";
+        ctx.fillRect(snap(b.x - 0.4), snap(b.y - 0.4), 0.8, 0.6);
     }
 
     private drawBoat(ctx: CanvasRenderingContext2D, v: View, b: Boat, snap: (n: number) => number): void {

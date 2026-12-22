@@ -1,6 +1,7 @@
 import type { BoatKind } from "../sim/boats";
 import type { PlaneKind } from "../sim/planes";
 import type { VehicleKind } from "../sim/traffic";
+import type { AnimalKind, BirdKind } from "../sim/wildlife";
 
 export type Facing = "right" | "down" | "left" | "up";
 export type Sprite = Record<Facing, HTMLCanvasElement>;
@@ -50,11 +51,25 @@ export function vehicle(kind: VehicleKind, colour: number): string[] {
 
 export const TRACTOR = sprite(["kk.k.", "drgrn", "kk.k."], { k: "#2c2a28", d: "#8a6a4a", r: "#c8372d", g: GLASS, n: "#e2483d" });
 
-export const SHEEP = sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" });
-export const COW = sprite(["wkwb"], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" });
+/** Each kind of animal, grown and young. */
+export const ANIMALS: Record<AnimalKind, [Sprite, Sprite]> = {
+    sheep: [sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" }), sprite(["wk"], { w: "#ffffff", k: "#6b625c" })],
+    cow: [sprite(["wkwb"], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" }), sprite(["wb"], { w: "#f3ede2", b: "#9a6b4c" })],
+    horse: [sprite(["...h", "tbb."], { h: "#5e3b22", t: "#3a2415", b: "#8a5a35" }), sprite(["bh"], { h: "#6f4829", b: "#a3714a" })],
+};
 
-export const BIRD = [sprite(["x.x", ".x."], { x: "#ffffff" }).right, sprite(["...", "xxx"], { x: "#ffffff" }).right];
-export const BIRD_SHADOW = sprite(["...", "xxx"], { x: "#000000" }).right;
+/** A bird in the air, wings up then wings level. */
+const wings = (body: string, tip: string) => [
+    sprite(["t.t", ".b."], { b: body, t: tip }).right,
+    sprite(["...", "tbt"], { b: body, t: tip }).right,
+];
+export const BIRDS: Record<BirdKind, HTMLCanvasElement[]> = {
+    songbird: [sprite(["x"], { x: "#2f2a33" }).right, sprite(["xx"], { x: "#2f2a33" }).right],
+    gull: wings("#ffffff", "#c9d2da"),
+    goose: wings("#6f6254", "#4b423a"),
+    duck: wings("#5f7d4a", "#6b5a48"),
+};
+export const BIRD_SHADOW = sprite(["xx"], { x: "#000000" }).right;
 
 export const HEADINGS = 16;
 
@@ -206,7 +221,7 @@ export const PLANE_SHADOWS = Object.fromEntries(
 const BOAT_ROWS: Record<BoatKind, string[]> = {
     rowing: [
         ".hhh.",
-        "hdadh",
+        "hdddh",
         ".hhh.",
     ],
     sail: [
@@ -226,9 +241,9 @@ const BOAT_ROWS: Record<BoatKind, string[]> = {
     ],
     ferry: [
         ".hhhhhhhhh.",
-        "hawwwwwwwah",
-        "hwgwaaawgwh",
-        "hawwwwwwwah",
+        "hddwwwwwddh",
+        "hddggwaaddh",
+        "hddwwwwwddh",
         ".hhhhhhhhh.",
     ],
     cargo: [
