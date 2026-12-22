@@ -25,7 +25,7 @@ function fly(sim: Simulation, seconds: number, each: () => void = () => {}, hour
     }
 }
 
-describe("planes", { timeout: 40000 }, () => {
+describe("planes", () => {
     it("stay away until enough people live there, and airlines wait longest", () => {
         const sim = town(0);
         const known = new Set<Plane>();
