@@ -1,3 +1,4 @@
+import type { Habitat, Pond } from "../world/habitat";
 import { M } from "../world/materials";
 import { between, hash, pick } from "../world/random";
 import type { Simulation } from "./simulation";
@@ -54,17 +55,40 @@ const MAX_ANIMALS = 90;
 const ROOM = 16;
 const BIGGEST_HERD = 14;
 
-/** Herds, and birds. Birds need no people, only trees and water. Animals need somebody to keep them. */
+/** Trees in a wood, sand along the shore and water in a pond before birds will live there. */
+export const SONGBIRDS = 120;
+export const GULLS = 40;
+export const DUCKS = { water: 80, green: 0.7, planted: 0.25 };
+/** Somewhere has to stay right for this many seconds before any birds come. */
+const SETTLE = 40;
+/** Seconds between animals arriving at a barn. */
+const HEAD = 12;
+type Resident = Exclude<BirdKind, "goose">;
+const RESIDENT: Resident[] = ["songbird", "gull", "duck"];
+const ARRIVED: Record<Resident, string> = {
+    songbird: "Songbirds are nesting in the woods.",
+    gull: "Gulls have found the shore.",
+    duck: "Ducks have settled on the pond.",
+};
+
+export function pondReady(p: Pond): boolean {
+    return p.cells.length >= DUCKS.water && p.green >= DUCKS.green && p.planted >= DUCKS.planted;
+}
+
+/** Herds, and birds. Birds need the right woods and water. Herds need somebody to keep them. */
 export class Wildlife {
     animals: Animal[] = [];
     private herds = new Map<number, Herd>();
     private fields = new Map<number, number[]>();
     private flocks: Flock[] = [];
+    /** Trees in woods big enough for birds. */
     private trees: number[] = [];
     private ponds: number[][] = [];
     private sea: number[] = [];
+    /** Seconds each kind of bird has had somewhere to live. */
+    private suited: Partial<Record<BirdKind, number>> = {};
 
-    constructor(private sim: Simulation) {}
+    constructor(private sim: Simulation, private habitat: Habitat) {}
 
     get birds(): Bird[] {
         return this.flocks.flatMap((f) => f.birds);
@@ -73,36 +97,30 @@ export class Wildlife {
     reset(): void {
         this.animals = [];
         this.flocks = [];
+        this.suited = {};
         this.herds.clear();
     }
 
     worldChanged(): void {
-        const { layout, world } = this.sim;
-        const { tiles } = world;
-        this.trees = [];
-        this.sea = [];
+        const { sim, habitat } = this;
+        const { layout, world } = sim;
         this.fields.clear();
-        this.ponds = layout.waters.map(() => []);
-        for (let i = 0; i < tiles.length; i++) {
-            if (tiles[i] === M.Tree) this.trees.push(i);
-            else if (tiles[i] === M.Water) {
-                const body = layout.watersAt[i];
-                if (layout.waters[body].cells < 1200) this.ponds[body].push(i);
-                else this.sea.push(i);
-            } else if (layout.pasture[i]) {
-                const barn = layout.buildings[layout.herdAt[i]];
-                if (!barn) continue;
-                const cells = this.fields.get(barn.key);
-                if (cells) cells.push(i);
-                else this.fields.set(barn.key, [i]);
-            }
+        for (let i = 0; i < layout.pasture.length; i++) {
+            const barn = layout.pasture[i] ? layout.buildings[layout.herdAt[i]] : undefined;
+            if (!barn) continue;
+            const cells = this.fields.get(barn.key);
+            if (cells) cells.push(i);
+            else this.fields.set(barn.key, [i]);
         }
-        this.ponds = this.ponds.filter((p) => p.length >= 30);
+        this.trees = habitat.woods.filter((w) => w.trees >= SONGBIRDS).flatMap((w) => w.cells);
+        this.ponds = habitat.ponds.filter(pondReady).map((p) => p.cells);
+        this.sea = habitat.sea;
         this.animals = this.animals.filter((a) => this.fields.has(a.barn) && (a.indoors || this.grazing(a.x, a.y)));
         for (const f of this.flocks) {
             if (f.flying) continue;
             const wants = f.kind === "duck" ? M.Water : M.Tree;
-            if (f.kind !== "gull" && f.birds.some((b) => b.perch && world.at(Math.floor(b.x), Math.floor(b.y)) !== wants)) this.scatter(f);
+            const spoiled = f.kind === "duck" && !this.pondOf(f);
+            if (spoiled || (f.kind !== "gull" && f.birds.some((b) => b.perch && world.at(Math.floor(b.x), Math.floor(b.y)) !== wants))) this.scatter(f);
         }
     }
 
@@ -117,9 +135,15 @@ export class Wildlife {
         this.flocks = this.flocks.filter((f) => f.birds.length > 0);
     }
 
-    /** Gives every barn that is worked its full herd, for a city that has just been opened. */
-    stock(): void {
-        for (let k = 0; k < BIGGEST_HERD; k++) this.keepHerds(8);
+    /** Fills every barn that is worked and every wood and pond, or brings back what lived here when the city was saved. */
+    stock(saved?: Record<string, number>): void {
+        const heads = saved?.herd ?? MAX_ANIMALS;
+        for (let k = 0; k < BIGGEST_HERD && this.animals.length < heads; k++) this.keepHerds(HEAD + 1);
+        for (const kind of RESIDENT) {
+            const room = this.room(kind);
+            if (!saved) this.suited[kind] = SETTLE;
+            for (let left = saved ? saved[kind] ?? 0 : room * 6, k = 0; left > 0 && k < room; k++, left -= 6) this.arrive(kind, Math.min(6, left));
+        }
     }
 
     /** A noise or a shadow close by puts birds up. */
@@ -153,7 +177,7 @@ export class Wildlife {
                 herd = { x: (near % world.w) + 0.5, y: ((near / world.w) | 0) + 0.5, until: sim.time + between(20, 50) };
                 this.herds.set(key, herd);
             }
-            if (!sim.every(`herd ${key}`, 7, dt)) continue;
+            if (!sim.every(`herd ${key}`, HEAD, dt)) continue;
             const barn = layout.building(key);
             const mine = this.animals.filter((a) => a.barn === key);
             if (!barn || !people.uses(layout.buildings.indexOf(barn))) {
@@ -249,28 +273,62 @@ export class Wildlife {
         const { sim } = this;
         const { clock, weather } = sim;
         if (!sim.every("flocks", 5, dt)) return;
-        const winter = clock.season === 3;
-        const has = (kind: BirdKind) => this.flocks.filter((f) => f.kind === kind).length;
-        if (has("songbird") < Math.min(winter ? 2 : 4, Math.floor(this.trees.length / 250) + (this.trees.length > 40 ? 1 : 0))) {
-            this.settle("songbird", pick(this.trees)!, 4 + Math.floor(Math.random() * 6));
+        for (const kind of RESIDENT) {
+            const room = this.room(kind);
+            const mine = this.flocks.filter((f) => f.kind === kind && f.goal >= 0);
+            this.suited[kind] = room > 0 ? (this.suited[kind] ?? 0) + 5 : 0;
+            if (mine.length > room) this.leave(mine[mine.length - 1]);
+            if (this.suited[kind]! < SETTLE) continue;
+            if (mine.length < room && Math.random() < 0.25) {
+                this.arrive(kind, 2);
+                sim.announce(ARRIVED[kind]);
+                continue;
+            }
+            // Word gets about, and others join them.
+            const small = mine.find((f) => !f.flying && f.birds.length < this.most(f));
+            if (small && Math.random() < 0.3) this.join(small);
         }
-        if (this.sea.length > 0 && has("gull") < 2) this.settle("gull", pick(this.sea)!, 3 + Math.floor(Math.random() * 4));
-        const pond = this.ponds.find((p) => !this.flocks.some((f) => f.kind === "duck" && p.includes(f.goal)));
-        if (pond && !winter && has("duck") < 6) this.settle("duck", pick(pond)!, Math.min(6, 2 + Math.floor(pond.length / 60)));
-        // Geese head south for the winter and come back in spring.
-        if ((clock.season === 2 || clock.season === 0) && clock.darkness < 0.5 && weather < 0.4 && this.trees.length + this.sea.length > 100 && has("goose") === 0 && Math.random() < 0.12) this.migrate();
+        // Geese head south for the winter and come back in spring, by way of anywhere with woods and water.
+        const landmark = this.trees.length > 0 && (this.sea.length > 0 || this.ponds.length > 0);
+        if (landmark && (clock.season === 2 || clock.season === 0) && clock.darkness < 0.5 && weather < 0.4 && !this.flocks.some((f) => f.kind === "goose") && Math.random() < 0.12) this.migrate();
+    }
+
+    /** How many flocks the map can hold at this time of year. */
+    private room(kind: Resident): number {
+        const { habitat, sim } = this;
+        const winter = sim.clock.season === 3;
+        if (kind === "songbird") return Math.min(winter ? 2 : 4, habitat.woods.reduce((n, w) => n + (w.trees >= SONGBIRDS ? 1 + Math.floor(w.trees / 700) : 0), 0));
+        if (kind === "duck") return winter ? 0 : Math.min(6, this.ponds.length);
+        const fishing = sim.boats.some((b) => b.kind === "fishing");
+        return this.sea.length === 0 ? 0 : Math.min(2, (habitat.beach >= GULLS ? 1 : 0) + (fishing ? 1 : 0));
+    }
+
+    private most(f: Flock): number {
+        return f.kind === "duck" ? Math.min(6, 2 + Math.floor((this.pondOf(f)?.length ?? 0) / 60)) : f.kind === "gull" ? 6 : 9;
+    }
+
+    private pondOf(f: Flock): number[] | undefined {
+        return this.ponds.find((p) => p.includes(f.goal));
+    }
+
+    private arrive(kind: Resident, birds: number): void {
+        const pond = this.ponds.find((p) => !this.flocks.some((f) => f.kind === "duck" && this.pondOf(f) === p));
+        const goal = pick(kind === "duck" ? pond ?? [] : kind === "gull" ? this.sea : this.trees);
+        if (goal !== undefined) this.settle(kind, goal, birds);
+    }
+
+    private join(f: Flock): void {
+        const perch = this.perchNear(f.kind, f.goal);
+        // Ducklings turn up in spring, behind their mother.
+        const small = f.kind === "duck" && this.sim.clock.season === 0;
+        f.birds.push({ kind: f.kind, x: perch.x, y: perch.y, vx: 1, vy: 0, height: 0, phase: Math.random() * 6, perch, small });
     }
 
     private settle(kind: BirdKind, goal: number, n: number): void {
         const { w } = this.sim.world;
         const [x, y] = [(goal % w) + 0.5, ((goal / w) | 0) + 0.5];
         const flock: Flock = { kind, birds: [], x, y, goal, flying: false, wait: between(5, 40), vx: 0, vy: 0 };
-        const spring = this.sim.clock.season === 0;
-        for (let k = 0; k < n; k++) {
-            const perch = this.perchNear(kind, goal);
-            // Ducklings turn up in spring, behind their mother.
-            flock.birds.push({ kind, x: perch.x, y: perch.y, vx: 1, vy: 0, height: 0, phase: Math.random() * 6, perch, small: kind === "duck" && spring && k > 1 });
-        }
+        for (let k = 0; k < n; k++) this.join(flock);
         this.flocks.push(flock);
         if (kind === "gull") this.scatter(flock);
     }
@@ -313,7 +371,7 @@ export class Wildlife {
     }
 
     private scatter(f: Flock): void {
-        const next = f.kind === "songbird" ? pick(this.trees) : f.kind === "duck" ? pick(this.ponds.find((p) => p.includes(f.goal)) ?? []) : pick(this.sea);
+        const next = f.kind === "songbird" ? pick(this.trees) : f.kind === "duck" ? pick(this.pondOf(f) ?? []) : pick(this.sea);
         if (next === undefined) {
             // Nowhere left to settle here.
             f.vx = Math.random() < 0.5 ? -7 : 7;

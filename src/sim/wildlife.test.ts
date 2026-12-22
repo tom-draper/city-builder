@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cell } from "../world/cell";
 import { generateTown } from "../world/generate";
 import { Layout } from "../world/layout";
 import { M } from "../world/materials";
@@ -25,6 +26,22 @@ function run(sim: Simulation, seconds: number, hour: number): void {
         sim.weather = 0;
         sim.update(0.1);
     }
+}
+
+function box(world: World, x: number, y: number, w: number, h: number, m: number): void {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) world.set(i, j, cell(m, 0));
+}
+
+/** The birds that come to a drawing in four minutes of summer. */
+function birds(draw: (world: World) => void): string[] {
+    const world = new World(W, H);
+    draw(world);
+    const layout = new Layout(world);
+    layout.update();
+    const sim = new Simulation(world, layout);
+    sim.clock.year = 1.2;
+    run(sim, 240, 12);
+    return sim.birds.map((b) => b.kind);
 }
 
 describe("wildlife", () => {
@@ -71,6 +88,23 @@ describe("wildlife", () => {
         sim.dust(Math.floor(sitting!.y) * W + Math.floor(sitting!.x));
         run(sim, 2, 12);
         expect(sitting!.height).toBeGreaterThan(1);
+    });
+
+    it("brings songbirds to a wood but not to a few trees", () => {
+        expect(birds((w) => box(w, 100, 100, 9, 9, M.Tree))).toEqual([]);
+        const wood = birds((w) => box(w, 100, 100, 24, 16, M.Tree));
+        expect(new Set(wood)).toEqual(new Set(["songbird"]));
+        expect(wood.length).toBeGreaterThan(2);
+    });
+
+    it("brings ducks only to a pond with green, planted banks", () => {
+        const pond = (bank: number) => birds((w) => {
+            box(w, 90, 90, 32, 30, bank);
+            box(w, 96, 96, 20, 6, M.Flower);
+            box(w, 96, 98, 20, 14, M.Water);
+        });
+        expect(pond(M.Path)).toEqual([]);
+        expect(pond(M.Grass)).toContain("duck");
     });
 
     it("has no birds over an empty map", () => {
