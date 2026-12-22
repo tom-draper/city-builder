@@ -7,12 +7,11 @@ import { PathFinder } from "./path";
 import { People, type Resident, type Walker } from "./people";
 import { Airways, type Plane } from "./planes";
 import { Traffic, type Vehicle } from "./traffic";
+import { Wildlife, type Animal, type Bird } from "./wildlife";
 
-export type Animal = { x: number; y: number; tx: number; ty: number; sheep: boolean; wait: number; left: boolean };
-export type Bird = { x: number; y: number; vx: number; vy: number; phase: number };
 export type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; dust: boolean };
 
-const MAX = { animals: 80, birds: 40, puffs: 260 };
+const MAX_PUFFS = 260;
 
 export class Simulation {
     readonly clock = new Clock();
@@ -20,8 +19,7 @@ export class Simulation {
     readonly traffic: Traffic;
     readonly airways: Airways;
     readonly harbour: Harbour;
-    animals: Animal[] = [];
-    birds: Bird[] = [];
+    readonly wildlife: Wildlife;
     puffs: Puff[] = [];
     /** Seconds of simulated time, for animation. */
     time = 0;
@@ -37,13 +35,13 @@ export class Simulation {
     private weatherTimer = 70;
     private timers: Record<string, number> = {};
     readonly paths: PathFinder;
-    private pasture: number[] = [];
 
     constructor(readonly world: World, readonly layout: Layout) {
         this.people = new People(this);
         this.traffic = new Traffic(this);
         this.airways = new Airways(this);
         this.harbour = new Harbour(this);
+        this.wildlife = new Wildlife(this);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
     }
@@ -62,6 +60,14 @@ export class Simulation {
 
     get boats(): Boat[] {
         return this.harbour.boats;
+    }
+
+    get animals(): Animal[] {
+        return this.wildlife.animals;
+    }
+
+    get birds(): Bird[] {
+        return this.wildlife.birds;
     }
 
     /** Which way the wind is blowing, as a push of about one. It swings round slowly, and now and then turns right about. */
@@ -100,17 +106,11 @@ export class Simulation {
 
     /** Call after the layout updates. Refreshes spawn points and clears anything left stranded. */
     worldChanged(): void {
-        const { tiles } = this.world;
-        this.pasture = [];
-        for (let i = 0; i < tiles.length; i++) {
-            if (this.layout.pasture[i]) this.pasture.push(i);
-        }
-
         this.traffic.worldChanged();
         this.people.worldChanged();
-        this.animals = this.animals.filter((a) => this.grazing(a.x, a.y));
         this.airways.worldChanged();
         this.harbour.worldChanged();
+        this.wildlife.worldChanged();
     }
 
     /** Removes everything alive, for when a different map is loaded. */
@@ -119,8 +119,7 @@ export class Simulation {
         this.traffic.reset();
         this.traffic.worldChanged();
         this.harbour.reset();
-        this.animals = [];
-        this.birds = [];
+        this.wildlife.reset();
         this.airways.reset();
         this.puffs = [];
         this.news = [];
@@ -137,9 +136,8 @@ export class Simulation {
         this.people.update(dt);
         this.traffic.update(dt);
         this.harbour.update(dt);
-        this.updateAnimals(dt);
         this.airways.update(dt);
-        this.updateBirds(dt);
+        this.wildlife.update(dt);
         this.updateSmoke(dt);
     }
 
@@ -156,11 +154,12 @@ export class Simulation {
     dust(tile: number): void {
         const x = (tile % this.world.w) + Math.random();
         const y = ((tile / this.world.w) | 0) + Math.random();
+        this.wildlife.startle(x, y, 9);
         this.addPuff({ x, y, vx: between(-3, 3), vy: between(-4, -1), age: 0, life: between(0.25, 0.5), size: 1, dust: true });
     }
 
     private addPuff(p: Puff): void {
-        if (this.puffs.length < MAX.puffs) this.puffs.push(p);
+        if (this.puffs.length < MAX_PUFFS) this.puffs.push(p);
     }
 
     /** Tells the player about something the first time it happens. */
@@ -177,10 +176,6 @@ export class Simulation {
         return left <= 0;
     }
 
-    private grazing(x: number, y: number): boolean {
-        return this.world.inside(x, y) && this.layout.pasture[Math.floor(y) * this.world.w + Math.floor(x)] > 0;
-    }
-
     readonly far = (a: number, b: number): number => {
         const w = this.world.w;
         return Math.abs((a % w) - (b % w)) + Math.abs(((a / w) | 0) - ((b / w) | 0));
@@ -189,6 +184,7 @@ export class Simulation {
     /** Runs ahead a little so a city that has just been opened is already busy. */
     warmUp(): void {
         const { hour, year } = this.clock;
+        this.wildlife.stock();
         for (let k = 0; k < 250; k++) {
             this.update(0.1);
             this.updatePuffs(0.1);
@@ -198,76 +194,7 @@ export class Simulation {
         this.news = [];
     }
 
-    // Animals
-
-    private updateAnimals(dt: number): void {
-        const wanted = this.people.farmed ? Math.min(MAX.animals, Math.ceil(this.pasture.length / 45)) : 0;
-        if (this.animals.length < wanted && this.every("animals", 1.5, dt)) {
-            const i = pick(this.pasture)!;
-            const x = (i % this.world.w) + 0.5;
-            const y = ((i / this.world.w) | 0) + 0.5;
-            this.animals.push({ x, y, tx: x, ty: y, sheep: Math.random() < 0.6, wait: between(0, 4), left: Math.random() < 0.5 });
-        }
-        for (const a of this.animals) {
-            if (a.wait > 0) {
-                a.wait -= dt;
-                if (a.wait <= 0) {
-                    const x = a.x + between(-5, 5);
-                    const y = a.y + between(-4, 4);
-                    // Every point on the way must be pasture, so nobody hops a fence.
-                    const clear = [0.2, 0.4, 0.6, 0.8, 1].every((f) => this.grazing(a.x + (x - a.x) * f, a.y + (y - a.y) * f));
-                    if (clear) {
-                        a.tx = x;
-                        a.ty = y;
-                        a.left = x < a.x;
-                    } else a.wait = between(0.3, 1.5);
-                }
-                continue;
-            }
-            const dx = a.tx - a.x;
-            const dy = a.ty - a.y;
-            const d = Math.hypot(dx, dy);
-            const step = 1.3 * dt;
-            if (d <= step) {
-                a.wait = between(1.5, 9);
-                continue;
-            }
-            const nx = a.x + (dx / d) * step;
-            const ny = a.y + (dy / d) * step;
-            if (!this.grazing(nx, ny)) {
-                a.tx = a.x;
-                a.ty = a.y;
-                a.wait = 1;
-            } else {
-                a.x = nx;
-                a.y = ny;
-            }
-        }
-    }
-
-    // Birds, smoke, weather
-
-    private updateBirds(dt: number): void {
-        const { w, h } = this.world;
-        if (this.birds.length < MAX.birds - 8 && this.clock.darkness < 0.6 && this.weather < 0.5 && this.every("birds", 16, dt)) {
-            const right = Math.random() < 0.5;
-            const x = right ? -10 : w + 10;
-            const y = between(0, h);
-            const vx = (right ? 1 : -1) * between(6, 8.5);
-            const vy = between(-2, 2);
-            const n = 3 + Math.floor(Math.random() * 6);
-            for (let k = 0; k < n; k++) {
-                const row = Math.ceil(k / 2);
-                const side = k % 2 ? 1 : -1;
-                this.birds.push({ x: x - Math.sign(vx) * row * 2.4, y: y + side * row * 1.8, vx, vy, phase: Math.random() * 6 });
-            }
-        }
-        for (const b of this.birds) {
-            b.x += b.vx * dt;
-            b.y += b.vy * dt;
-        }
-        this.birds = this.birds.filter((b) => b.x > -30 && b.x < w + 30 && b.y > -30 && b.y < h + 30);
-    }
+    // Smoke, weather
 
     private updateSmoke(dt: number): void {
         const cold = this.clock.season === 3 ? 1 : this.clock.season === 2 ? 0.5 : 0.12;
