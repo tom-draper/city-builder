@@ -118,3 +118,24 @@ it("makes deer bolt from building work", () => {
     run(sim, 1.5, 7);
     expect(Math.hypot(deer.x - from.x, deer.y - from.y)).toBeGreaterThan(3);
 });
+
+it("shares the rabbits out between foxes, however many woods there are", () => {
+    const { sim } = land((box) => {
+        meadow(box);
+        for (let k = 0; k < 6; k++) box(100 + (k % 3) * 30, 30 + (k > 2 ? 40 : 0), 20, 20, M.Tree);
+    });
+    sim.worldChanged();
+    sim.warmUp();
+    expect(sim.wilds.count("rabbit")).toBeGreaterThanOrEqual(4);
+    expect(sim.wilds.count("fox")).toBeGreaterThan(0);
+    expect(sim.wilds.count("fox") * 4).toBeLessThanOrEqual(sim.wilds.count("rabbit"));
+});
+
+it("counts deer grazing beside a wood as living in it", () => {
+    const { sim } = land(forest);
+    sim.worldChanged();
+    sim.warmUp();
+    const wood = sim.habitat.woods[0];
+    expect(sim.wilds.count("deer")).toBeGreaterThan(0);
+    expect(sim.wilds.living("deer", wood.plots)).toBe(sim.wilds.count("deer"));
+});
