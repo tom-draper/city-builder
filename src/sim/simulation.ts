@@ -46,7 +46,7 @@ export class Simulation {
         this.airways = new Airways(this);
         this.harbour = new Harbour(this);
         this.habitat = new Habitat(world, layout);
-        this.wildlife = new Wildlife(this);
+        this.wildlife = new Wildlife(this, this.habitat);
         this.wilds = new Wilds(this, this.habitat);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
@@ -192,11 +192,19 @@ export class Simulation {
         return Math.abs((a % w) - (b % w)) + Math.abs(((a / w) | 0) - ((b / w) | 0));
     };
 
+    /** How many of each wild thing live here, to be saved with the city. */
+    get wild(): Record<string, number> {
+        const out: Record<string, number> = { herd: this.animals.length };
+        for (const a of this.wilds.animals) if (a.going === null) out[a.kind] = (out[a.kind] ?? 0) + 1;
+        for (const b of this.birds) if (b.kind !== "goose") out[b.kind] = (out[b.kind] ?? 0) + 1;
+        return out;
+    }
+
     /** Runs ahead a little so a city that has just been opened is already busy. */
-    warmUp(): void {
+    warmUp(wild?: Record<string, number>): void {
         const { hour, year } = this.clock;
-        this.wildlife.stock();
-        this.wilds.stock();
+        this.wildlife.stock(wild);
+        this.wilds.stock(wild);
         for (let k = 0; k < 250; k++) {
             this.update(0.1);
             this.updatePuffs(0.1);
