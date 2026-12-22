@@ -239,6 +239,20 @@ button:disabled {
     font-size: 19px;
 }
 
+#tag {
+    position: fixed;
+    top: 0;
+    left: 0;
+    max-width: 260px;
+    padding: 4px 9px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 15px;
+    line-height: 1.25;
+    clip-path: var(--notch);
+    pointer-events: none;
+}
+
 #hint {
     margin-bottom: 6px;
     clip-path: var(--notch);

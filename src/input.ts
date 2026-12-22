@@ -29,6 +29,7 @@ export class MapInput {
     private readonly pointers = new Map<number, Point>();
     private drag: Drag | null = null;
     private hover: Point | null = null;
+    private mouse: Point | null = null;
     private wheel = 0;
     spaceHeld = false;
 
@@ -37,7 +38,7 @@ export class MapInput {
         el.addEventListener("pointermove", this.move);
         el.addEventListener("pointerup", this.up);
         el.addEventListener("pointercancel", this.cancelled);
-        el.addEventListener("pointerleave", () => (this.hover = null));
+        el.addEventListener("pointerleave", () => (this.hover = this.mouse = null));
         el.addEventListener("wheel", this.onWheel, { passive: false });
         el.addEventListener("contextmenu", (e) => e.preventDefault());
     }
@@ -45,6 +46,11 @@ export class MapInput {
     /** True in the middle of a brush stroke. */
     get painting(): boolean {
         return this.drag?.kind === "paint";
+    }
+
+    /** Where the pointer rests, in device pixels, unless it is busy or a finger. */
+    get resting(): Point | null {
+        return this.drag ? null : this.mouse;
     }
 
     get preview(): Preview | null {
@@ -108,6 +114,7 @@ export class MapInput {
     private readonly move = (e: PointerEvent) => {
         const p = this.device(e);
         this.hover = e.pointerType === "touch" ? null : this.cell(p);
+        this.mouse = this.hover && p;
         const before = this.pointers.get(e.pointerId);
         if (!before) return;
         const { drag } = this;

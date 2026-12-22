@@ -5,6 +5,7 @@ import { Camera } from "./render/camera";
 import { Painter, paintSwatch } from "./render/painter";
 import { Scene } from "./render/scene";
 import { SEASONS } from "./sim/clock";
+import { describe, milestone } from "./sim/readout";
 import { Simulation } from "./sim/simulation";
 import { SkyStrip } from "./ui/sky-strip";
 import { type Drawing, drawing, type Paints } from "./world/buildings";
@@ -51,7 +52,10 @@ let seenRevision = world.revision;
 
 /** Brings everything derived from the drawing up to date after an edit. */
 function refresh(): void {
-    if (world.revision === seenRevision) return;
+    if (world.revision === seenRevision) {
+        if (!input.painting) kindBefore = kindAt(input.resting);
+        return;
+    }
     // Working out the city again takes several milliseconds, too long to do on
     // every frame of a stroke, so it waits until the stroke is finished.
     if (input.painting) {
@@ -61,6 +65,11 @@ function refresh(): void {
     seenRevision = world.revision;
     layout.update();
     sim.worldChanged();
+    const kind = kindAt(input.resting);
+    if (kind !== undefined && kind !== kindBefore) {
+        rested = REST;
+        restedAt = { ...input.resting! };
+    }
     showPopulation();
     showTemplates();
     saveSoon();
@@ -375,13 +384,62 @@ function showTime(): void {
 function showPopulation(): void {
     const n = sim.people.count;
     const text = n === 0 ? "No people yet" : n === 1 ? "1 person" : `${n.toLocaleString()} people`;
-    const { advice } = sim.people;
+    const advice = [sim.people.advice, milestone(sim)].filter(Boolean).join(". ");
     if ($("population").textContent !== text) {
         $("population").textContent = text;
         // Whoever has moved in is still there after a refresh.
         saveSoon();
     }
     if ($("advice").textContent !== advice) $("advice").textContent = advice;
+}
+
+// The tag beside the pointer
+
+/** Seconds the pointer has to rest before the tag says what is under it. */
+const REST = 0.35;
+let restedAt = { x: 0, y: 0 };
+let rested = 0;
+let named = "";
+/** The kind of building under the pointer, to say so at once when a drawing turns into one. */
+let kindBefore: string | undefined;
+
+function kindAt(p: { x: number; y: number } | null): string | undefined {
+    if (!p) return undefined;
+    const { x, y } = camera.toCell(p.x, p.y);
+    if (!world.inside(Math.floor(x), Math.floor(y))) return undefined;
+    return layout.buildings[layout.buildingAt[Math.floor(y) * world.w + Math.floor(x)]]?.kind;
+}
+
+function showTag(real: number): void {
+    const p = input.resting;
+    const tag = $("tag");
+    if (!p) {
+        tag.hidden = true;
+        rested = 0;
+        return;
+    }
+    if (Math.hypot(p.x - restedAt.x, p.y - restedAt.y) > 3) {
+        restedAt = { ...p };
+        rested = 0;
+    }
+    const before = rested;
+    rested += real;
+    if (rested < REST) {
+        tag.hidden = true;
+        return;
+    }
+    // Several times a second is plenty, and people move on.
+    if (before >= REST && Math.floor(before * 5) === Math.floor(rested * 5)) return;
+    const { x, y } = camera.toCell(p.x, p.y);
+    const text = describe(sim, x, y);
+    tag.hidden = text === null;
+    if (text === null) return;
+    if (text !== named) tag.textContent = named = text;
+    const dpr = view.width / view.clientWidth;
+    const left = Math.min(p.x / dpr + 16, innerWidth - tag.offsetWidth - 8);
+    const under = p.y / dpr + 20;
+    const top = under + tag.offsetHeight > innerHeight - 8 ? p.y / dpr - tag.offsetHeight - 10 : under;
+    tag.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 }
 
 // Undo, maps and files
@@ -653,6 +711,7 @@ function frame(now: number): void {
     painter.update(sim.clock.year);
     scene.draw(ctx, camera, input.preview);
     showTime();
+    showTag(real);
     if (now - lastCount > 500) {
         lastCount = now;
         showPopulation();
