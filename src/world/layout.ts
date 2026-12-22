@@ -407,13 +407,19 @@ export class Layout {
     private serve(strip: Strip, group: number[]): void {
         const { w, h } = this.world;
         const [sw, sh] = strip.horizontal ? [strip.length, strip.width] : [strip.width, strip.length];
+        const consider = (i: number) => {
+            const k = this.buildingAt[i];
+            const b = this.buildings[k];
+            if (b && b.kind !== "barn" && b.cells >= 20 && b.cells > (this.buildings[strip.building]?.cells ?? 0)) strip.building = k;
+        };
         for (let y = Math.max(0, strip.y - AIRSIDE); y < Math.min(h, strip.y + sh + AIRSIDE); y++) {
             for (let x = Math.max(0, strip.x - AIRSIDE); x < Math.min(w, strip.x + sw + AIRSIDE); x++) {
-                const k = this.buildingAt[y * w + x];
-                const b = this.buildings[k];
-                if (!b || b.kind === "barn" || b.cells < 20 || b.cells <= (this.buildings[strip.building]?.cells ?? 0)) continue;
-                strip.building = k;
+                consider(y * w + x);
             }
+        }
+        // Or it can stand further back, at the edge of the paving where planes park.
+        for (const i of group) {
+            for (const step of [-3 * w, -3, 3, 3 * w]) consider(i + step);
         }
         const terminal = this.buildings[strip.building];
         if (!terminal) return;

@@ -215,15 +215,17 @@ function park(s: Sheet, x: number, y: number, w: number, h: number): void {
 }
 
 function airport(s: Sheet): void {
-    s.box(240, 8, 76, 9, RUNWAY, true);
-    for (let x = 248; x < 308; x++) if (x % 8 < 4) s.dot(x, 12, RUNWAY_LINE);
-    for (const x of [242, 310]) for (let y = 9; y < 16; y += 2) s.box(x, y, 4, 1, RUNWAY_LINE);
-    for (let x = 240; x < 316; x += 9) {
-        s.dot(x, 6, colour(M.Lamp, "#7ae0ff"));
-        s.dot(x, 18, colour(M.Lamp, "#7ae0ff"));
-    }
-    s.build("terminal", 262, 30, { roof: "#7f90a0", wall: "#e9eef0", door: "#2c4a63" }, 34);
-    for (const x of [246, 252, 296, 303, 310]) s.tree(x, 27, 2.3);
+    // The runway, a taxiway beside it with a way on at each end, and somewhere to park by the terminal.
+    s.box(240, 1, 76, 7, RUNWAY, true);
+    for (const x of [241, 309]) s.box(x, 8, 6, 5, RUNWAY, true);
+    s.box(241, 9, 74, 4, RUNWAY, true);
+    s.box(250, 13, 56, 11, RUNWAY, true);
+    for (let x = 249; x < 307; x++) if (x % 8 < 4) s.dot(x, 4, RUNWAY_LINE);
+    for (const x of [242, 310]) for (let y = 2; y < 7; y += 2) s.box(x, y, 4, 1, RUNWAY_LINE);
+    for (let x = 250; x < 306; x += 11) s.box(x, 16, 1, 8, RUNWAY_LINE);
+    for (let x = 250; x < 308; x += 9) s.dot(x, 8, colour(M.Lamp, "#7ae0ff"));
+    s.build("terminal", 264, 33, { roof: "#7f90a0", wall: "#e9eef0", door: "#2c4a63" }, 34);
+    for (const x of [243, 254, 299, 305, 311]) s.tree(x, 28, 2.3);
 }
 
 function farm(s: Sheet): void {
