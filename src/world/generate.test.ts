@@ -10,9 +10,11 @@ describe("maps", () => {
         world.load(generateTown(WORLD_W, WORLD_H));
         const layout = new Layout(world);
         expect(layout.population).toBeGreaterThan(300);
-        expect(layout.carStops.length).toBeGreaterThan(50);
-        expect(layout.moorings.length).toBeGreaterThan(10);
-        expect(layout.strips.length).toBe(1);
+        expect(new Set(layout.buildings.map((b) => b.kind))).toEqual(new Set(["home", "flats", "shop", "office", "hall", "barn", "terminal"]));
+        expect(layout.gateways.length).toBeGreaterThan(10);
+        expect(layout.jetties.map((j) => layout.waters[j.waters].open)).toEqual([true, true]);
+        expect(layout.fields.length).toBe(2);
+        expect(layout.strips.map((s) => s.service)).toEqual(["airport"]);
     });
 
     it("draws every building with even rows", () => {
