@@ -80,6 +80,8 @@ export class Layout {
     readonly pasture: Uint8Array;
     /** Which barn each pasture cell belongs to. */
     readonly herdAt: Int16Array;
+    /** Barns whose pasture is fenced all the way round. */
+    fenced = new Set<number>();
     windows: Glow[] = [];
     lamps: Glow[] = [];
     chimneys: Glow[] = [];
@@ -324,6 +326,7 @@ export class Layout {
         const { tiles } = this.world;
         this.pasture.fill(0);
         this.herdAt.fill(-1);
+        this.fenced.clear();
         const doorsteps: [number, number][] = [];
         for (let i = 0; i < tiles.length; i++) {
             if (tiles[i] === M.Barn) this.around(i, (j) => void (tiles[j] === M.Grass && doorsteps.push([j, this.buildingAt[i]])));
@@ -332,6 +335,7 @@ export class Layout {
 
         const penned = this.findPens(doorsteps);
         const withPen = new Set(doorsteps.filter(([j]) => penned.has(j)).map(([, barn]) => barn));
+        this.fenced = withPen;
         let edge: number[] = [];
         for (const [j, barn] of doorsteps) {
             if (this.pasture[j] || (withPen.has(barn) && !penned.has(j))) continue;

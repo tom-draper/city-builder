@@ -62,6 +62,28 @@ describe("wildlife", () => {
         }
     });
 
+    it("gives each farm the animals its land is fit for", () => {
+        const farm = (size: number, fence: boolean, water: boolean) => {
+            const world = new World(W, H);
+            if (fence) box(world, 99, 99, size + 2, size + 2, M.Fence);
+            box(world, 100, 100, size, size, M.Grass);
+            box(world, 100, 100, 6, 5, M.Barn);
+            if (water) box(world, 104, 104 + size, 4, 4, M.Water);
+            const layout = new Layout(world);
+            layout.update();
+            const sim = new Simulation(world, layout);
+            const key = layout.buildings[0].key;
+            const land = sim.wildlife.farm(key)!;
+            return sim.wildlife.suits(land);
+        };
+        expect(farm(9, true, false)).toBeNull();
+        expect(farm(12, true, false)).toBe("sheep");
+        expect(farm(18, true, false)).toBe("sheep");
+        expect(farm(18, true, true)).toBe("cow");
+        expect(farm(24, true, true)).toBe("horse");
+        expect(farm(24, false, false)).toBe("sheep");
+    });
+
     it("lets the herd out to graze by day and brings it in at night", () => {
         const sim = town(300);
         sim.wildlife.stock();

@@ -192,6 +192,11 @@ export class Simulation {
         return Math.abs((a % w) - (b % w)) + Math.abs(((a / w) | 0) - ((b / w) | 0));
     };
 
+    /** Animals know before people do. */
+    get rainSoon(): boolean {
+        return this.raining || this.weatherTimer < 15;
+    }
+
     /** How many of each wild thing live here, to be saved with the city. */
     get wild(): Record<string, number> {
         const out: Record<string, number> = { herd: this.animals.length };

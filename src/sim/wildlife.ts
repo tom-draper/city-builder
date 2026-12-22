@@ -1,6 +1,6 @@
 import type { Habitat, Pond } from "../world/habitat";
 import { M } from "../world/materials";
-import { between, hash, pick } from "../world/random";
+import { between, pick } from "../world/random";
 import type { Simulation } from "./simulation";
 
 export type AnimalKind = "sheep" | "cow" | "horse";
@@ -17,9 +17,13 @@ export type Animal = {
     /** Seconds until it is fully grown. */
     young: number;
     indoors: boolean;
+    lying: boolean;
 };
 
-type Herd = { x: number; y: number; until: number };
+/** Where a herd is grazing, and until when. `run` is how long it keeps running for. */
+type Herd = { x: number; y: number; until: number; run: number };
+/** The grass a barn has, whether it is fenced all round, and whether there is water to drink. */
+export type Farm = { cells: number[]; fenced: boolean; water: boolean };
 
 export type BirdKind = "songbird" | "gull" | "goose" | "duck";
 export type Bird = {
@@ -51,8 +55,20 @@ type Flock = {
 };
 
 const MAX_ANIMALS = 90;
-/** Cells of pasture each animal wants. */
-const ROOM = 16;
+/** Pasture each kind of farm animal wants before the first one comes, and for every one after. */
+export const PASTURE: Record<AnimalKind, { least: number; each: number }> = {
+    sheep: { least: 60, each: 16 },
+    cow: { least: 250, each: 28 },
+    horse: { least: 400, each: 60 },
+};
+/** How far cows will go for a drink. */
+const DRINK = 12;
+/** How close each kind keeps to the others, and how fast it walks and runs. */
+const HABITS: Record<AnimalKind, { apart: number; walk: number; run: number }> = {
+    sheep: { apart: 4, walk: 1.2, run: 4 },
+    cow: { apart: 11, walk: 0.9, run: 2 },
+    horse: { apart: 7, walk: 1.8, run: 7 },
+};
 const BIGGEST_HERD = 14;
 
 /** Trees in a wood, sand along the shore and water in a pond before birds will live there. */
@@ -79,7 +95,7 @@ export function pondReady(p: Pond): boolean {
 export class Wildlife {
     animals: Animal[] = [];
     private herds = new Map<number, Herd>();
-    private fields = new Map<number, number[]>();
+    private fields = new Map<number, Farm>();
     private flocks: Flock[] = [];
     /** Trees in woods big enough for birds. */
     private trees: number[] = [];
@@ -108,10 +124,11 @@ export class Wildlife {
         for (let i = 0; i < layout.pasture.length; i++) {
             const barn = layout.pasture[i] ? layout.buildings[layout.herdAt[i]] : undefined;
             if (!barn) continue;
-            const cells = this.fields.get(barn.key);
-            if (cells) cells.push(i);
-            else this.fields.set(barn.key, [i]);
+            const farm = this.fields.get(barn.key);
+            if (farm) farm.cells.push(i);
+            else this.fields.set(barn.key, { cells: [i], fenced: layout.fenced.has(layout.herdAt[i]), water: false });
         }
+        for (const farm of this.fields.values()) farm.water = this.watered(farm.cells);
         this.trees = habitat.woods.filter((w) => w.trees >= SONGBIRDS).flatMap((w) => w.cells);
         this.ponds = habitat.ponds.filter(pondReady).map((p) => p.cells);
         this.sea = habitat.sea;
@@ -146,14 +163,57 @@ export class Wildlife {
         }
     }
 
-    /** A noise or a shadow close by puts birds up. */
+    /** A noise or a shadow close by puts birds up, and sets a herd running. */
     startle(x: number, y: number, reach: number): void {
+        for (const a of this.animals) {
+            const herd = this.herds.get(a.barn);
+            if (a.indoors || !herd || herd.run > 0 || Math.abs(a.x - x) > reach || Math.abs(a.y - y) > reach) continue;
+            this.bolt(a.barn, herd, x, y);
+        }
         for (const f of this.flocks) {
             if (!f.flying && f.kind !== "goose" && f.birds.some((b) => Math.abs(b.x - x) < reach && Math.abs(b.y - y) < reach)) this.scatter(f);
         }
     }
 
     // Herds
+
+    farm(barn: number): Farm | undefined {
+        return this.fields.get(barn);
+    }
+
+    /** The best animals a farm is fit for. Horses need a proper paddock, cows need a drink, and sheep will do with less. */
+    suits(farm: Farm): AnimalKind | null {
+        const n = farm.cells.length;
+        if (farm.fenced && n >= PASTURE.horse.least) return "horse";
+        if (farm.water && n >= PASTURE.cow.least) return "cow";
+        return n >= PASTURE.sheep.least ? "sheep" : null;
+    }
+
+    private watered(cells: number[]): boolean {
+        const { world } = this.sim;
+        for (let k = 0; k < cells.length; k += 9) {
+            const [x, y] = [cells[k] % world.w, (cells[k] / world.w) | 0];
+            for (let dy = -DRINK; dy <= DRINK; dy += 2) for (let dx = -DRINK; dx <= DRINK; dx += 2) if (world.at(x + dx, y + dy) === M.Water) return true;
+        }
+        return false;
+    }
+
+    /** The whole herd makes for the grass furthest from whatever it was. */
+    private bolt(barn: number, herd: Herd, x: number, y: number): void {
+        const { w } = this.sim.world;
+        const cells = this.fields.get(barn)?.cells ?? [];
+        let far = 0;
+        for (let k = 0; k < 12; k++) {
+            const i = pick(cells);
+            if (i === undefined) return;
+            const [cx, cy] = [(i % w) + 0.5, ((i / w) | 0) + 0.5];
+            const d = Math.hypot(cx - x, cy - y);
+            if (d > far) [far, herd.x, herd.y] = [d, cx, cy];
+        }
+        herd.run = between(3, 6);
+        herd.until = this.sim.time + between(20, 50);
+        for (const a of this.animals) if (a.barn === barn) Object.assign(a, { wait: a.indoors ? a.wait : 0, lying: false, tx: a.x, ty: a.y });
+    }
 
     private grazing(x: number, y: number): boolean {
         const { world, layout } = this.sim;
@@ -170,13 +230,15 @@ export class Wildlife {
     private keepHerds(dt: number): void {
         const { sim } = this;
         const { layout, people, clock, world } = sim;
-        for (const [key, cells] of this.fields) {
+        for (const [key, farm] of this.fields) {
+            const { cells } = farm;
             let herd = this.herds.get(key);
             if (!herd || sim.time > herd.until) {
                 const near = pick(cells)!;
-                herd = { x: (near % world.w) + 0.5, y: ((near / world.w) | 0) + 0.5, until: sim.time + between(20, 50) };
+                herd = { x: (near % world.w) + 0.5, y: ((near / world.w) | 0) + 0.5, until: sim.time + between(20, 50), run: 0 };
                 this.herds.set(key, herd);
             }
+            herd.run -= dt;
             if (!sim.every(`herd ${key}`, HEAD, dt)) continue;
             const barn = layout.building(key);
             const mine = this.animals.filter((a) => a.barn === key);
@@ -185,17 +247,27 @@ export class Wildlife {
                 if (mine.length > 0 && people.count === 0) this.animals.splice(this.animals.indexOf(mine[0]), 1);
                 continue;
             }
+            const kind = this.suits(farm);
+            const other = mine.find((a) => a.kind !== kind);
+            if (other) {
+                // The land suits something else now, so these go to market.
+                this.animals.splice(this.animals.indexOf(other), 1);
+                continue;
+            }
+            if (!kind) continue;
+            // Horses kick up their heels now and then for no reason at all.
+            if (kind === "horse" && !this.inForNight && Math.random() < 0.4) this.bolt(key, herd, herd.x, herd.y);
             const grown = mine.filter((a) => a.young <= 0).length;
-            const room = Math.min(BIGGEST_HERD, Math.floor(cells.length / ROOM));
+            const room = Math.min(BIGGEST_HERD, Math.floor(cells.length / PASTURE[kind].each));
             const birth = clock.season === 0 && grown > 1 && mine.length - grown < grown / 2;
             if (this.animals.length >= MAX_ANIMALS || (grown >= room && !birth)) continue;
             const mother = birth ? pick(mine.filter((a) => a.young <= 0 && !a.indoors)) : undefined;
             if (birth && !mother && grown >= room) continue;
-            const kinds: AnimalKind[] = ["sheep", "cow", "sheep", "horse"];
             this.animals.push({
-                kind: kinds[Math.floor(hash(key % world.w, (key / world.w) | 0, 5) * 4)], barn: key, x: mother?.x ?? 0, y: mother?.y ?? 0, tx: mother?.x ?? 0, ty: mother?.y ?? 0,
-                wait: between(0, 4), left: Math.random() < 0.5, young: mother ? 420 : 0, indoors: !mother,
+                kind, barn: key, x: mother?.x ?? 0, y: mother?.y ?? 0, tx: mother?.x ?? 0, ty: mother?.y ?? 0,
+                wait: between(0, 4), left: Math.random() < 0.5, young: mother ? 420 : 0, indoors: !mother, lying: false,
             });
+            if (mine.length === 0) sim.announce({ sheep: "The farm has its first sheep.", cow: "The farm has its first cow.", horse: "The farm has its first horse." }[kind]);
         }
     }
 
@@ -207,7 +279,7 @@ export class Wildlife {
         const night = this.inForNight;
         if (a.indoors) {
             if (night || a.wait > 0) return;
-            const out = pick((this.fields.get(a.barn) ?? []).filter((i) => layout.pasture[i] === 1));
+            const out = pick((this.fields.get(a.barn)?.cells ?? []).filter((i) => layout.pasture[i] === 1));
             if (out === undefined) return;
             a.x = a.tx = (out % world.w) + 0.5;
             a.y = a.ty = ((out / world.w) | 0) + 0.5;
@@ -216,7 +288,13 @@ export class Wildlife {
         }
         const [dx, dy] = [a.tx - a.x, a.ty - a.y];
         const d = Math.hypot(dx, dy);
-        const step = (night ? 2 : a.kind === "horse" ? 2.4 : 1.2) * dt;
+        const habit = HABITS[a.kind];
+        const herd = this.herds.get(a.barn);
+        const running = !night && herd !== undefined && herd.run > 0;
+        const step = (running ? habit.run : night ? Math.max(2, habit.walk) : habit.walk) * dt;
+        // Cows lie down when rain is on the way.
+        a.lying = a.kind === "cow" && !night && !running && d <= step && sim.rainSoon;
+        if (a.lying) return;
         if (d > step) {
             const [x, y] = [a.x + (dx / d) * step, a.y + (dy / d) * step];
             if (this.grazing(x, y)) {
@@ -251,10 +329,11 @@ export class Wildlife {
         }
         if (a.wait > 0) return;
         // Graze a little, then keep up with the others.
-        const herd = this.herds.get(a.barn)!;
+        if (!herd) return;
         const [hx, hy] = [herd.x - a.x, herd.y - a.y];
         const away = Math.hypot(hx, hy);
-        const pull = away > 6 ? Math.min(6, away - 3) / away : 0;
+        const apart = running ? 2.5 : habit.apart;
+        const pull = away > apart ? Math.min(6, away - apart / 2) / away : 0;
         const x = a.x + hx * pull + between(-3, 3);
         const y = a.y + hy * pull + between(-2.5, 2.5);
         // Every point on the way must be pasture, so nobody hops a fence.
@@ -263,7 +342,7 @@ export class Wildlife {
         if (clear && !crowded) {
             a.tx = x;
             a.ty = y;
-            a.wait = pull ? between(0.5, 3) : between(3, 12);
+            a.wait = running ? 0 : pull ? between(0.5, 3) : between(3, 12);
         } else a.wait = between(0.2, 1);
     }
 
