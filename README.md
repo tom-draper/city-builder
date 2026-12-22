@@ -30,9 +30,26 @@ Everything starts with people, and they have to be earned. A runway or a jetty w
 - **Roads** carry the cars of people who live there, with visitors and deliveries once the town has a reason for them. A bus starts at 70 people
 - **Runways** need a straight strip 30 pixels or longer. A bare one gets a light aircraft at 15 people. With a terminal, visitors fly in at 45. A longer runway with a big, staffed terminal brings airliners at 100
 - **Jetties** get rowing boats and sails first, fishing boats at 40 people, and a ferry between two jetties at 90. Ships pass through large, deep water at 150
-- **Barns** with somebody working in them keep sheep, cows or horses, which stay inside a fenced paddock if the barn opens on to one
+- **Barns** need somebody to work in them and grass beside them. Sheep manage with 60 pixels, cows want 250 and water close by, and horses want 400 with a fence all the way round. Better land brings better animals
+- **Pets** come with a settled town. Once 25 people live there, those with somewhere pretty to walk get a dog. Cats move in where there is a garden by the front door
 - Windows light up when somebody is in, lamps glow in the colour you drew them, and chimneys smoke most in winter
 - Plants turn in autumn and catch the snow in winter. In spring and summer they show exactly the colours you drew
+
+### Wild animals
+
+Nobody brings these. They turn up in ones and twos once the land has suited them for a while, breed if they are left alone, and leave if you spoil it.
+
+| Animal | What it wants |
+| --- | --- |
+| Songbirds | A wood of 120 pixels of trees, and more woods for more flocks |
+| Ducks | A pond of 80 pixels, mostly grass round the edge with trees, flowers or hedge along it. Away in winter |
+| Gulls | A sandy shore, or fishing boats to follow |
+| Rabbits | A meadow away from roads and buildings, with 40 pixels of flowers, 300 of grass and 25 of trees or hedge to hide in |
+| Deer | 500 pixels of trees far from roads and buildings, with quiet grass beside them |
+| Fox | A wood of 300 pixels with rabbits not far off. Out at night |
+| Geese | Woods and water to fly over, in spring and autumn |
+
+They notice each other, and you. Rabbits and deer bolt from people, cars, low planes and building work, dogs chase birds up, and cows lie down before it rains.
 
 Rest the pointer on anything to see what it is and what it needs. The panel at the top says what would help the town grow, and what comes next.
 
