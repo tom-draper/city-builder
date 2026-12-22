@@ -123,10 +123,10 @@ describe("layout", () => {
         expect(buildings[0].doors).toEqual([3 * 20 + 2]);
     });
 
-    it("brings in cars where a road meets the edge", () => {
+    it("finds where roads run off the map", () => {
         const world = new World(20, 10);
         box(world, 0, 4, 20, 1, ROAD);
-        expect(new Set(new Layout(world).carStops)).toEqual(new Set([4 * 20, 4 * 20 + 19]));
+        expect(new Set(new Layout(world).gateways)).toEqual(new Set([4 * 20, 4 * 20 + 19]));
     });
 
     it("measures how much road lies either side", () => {
@@ -140,7 +140,7 @@ describe("layout", () => {
         const world = new World(60, 14);
         box(world, 0, 0, 20, 3, cell(M.Runway, 0));
         box(world, 0, 6, 40, 5, cell(M.Runway, 0));
-        expect(new Layout(world).strips).toEqual([{ x: 0, y: 6, length: 40, width: 5, horizontal: true }]);
+        expect(new Layout(world).strips).toMatchObject([{ x: 0, y: 6, length: 40, width: 5, horizontal: true, service: "airstrip" }]);
     });
 
     it("keeps grazing inside a fence", () => {
@@ -149,6 +149,62 @@ describe("layout", () => {
         box(world, 0, 0, 2, 3, cell(M.Barn, 0));
         box(world, 8, 0, 1, 3, cell(M.Fence, 0));
         const { pasture } = new Layout(world);
-        expect([pasture[7], pasture[9]]).toEqual([1, 0]);
+        expect([pasture[7], pasture[9]]).toEqual([6, 0]);
+    });
+
+    it("works out what a building is for", () => {
+        const world = new World(160, 60);
+        const window = (x: number, y: number, w: number) => box(world, x, y, w, 1, cell(M.Window, 0));
+        const build = (x: number, w: number, h: number) => {
+            box(world, x, 2, w, h, cell(M.Wall, 0));
+            world.set(x + 1, h + 1, cell(M.Door, 0));
+        };
+        build(2, 8, 8);
+        window(4, 5, 2);
+        build(20, 14, 8);
+        window(22, 5, 9);
+        build(40, 12, 24);
+        for (let y = 4; y < 24; y += 4) window(42, y, 2), window(47, y, 2);
+        build(60, 12, 24);
+        for (let y = 4; y < 24; y += 4) window(61, y, 10);
+        build(80, 14, 12);
+        build(100, 14, 12);
+        world.set(102, 3, cell(M.Chimney, 0));
+        expect(new Layout(world).buildings.map((b) => b.kind)).toEqual(["home", "shop", "flats", "office", "hall", "factory"]);
+    });
+
+    it("grows an airstrip into an airport as it is given buildings and room", () => {
+        const world = new World(80, 40);
+        const layout = new Layout(world);
+        const runway = (x: number, y: number, w: number, h: number) => box(world, x, y, w, h, cell(M.Runway, 0));
+        const strip = () => {
+            layout.update();
+            return layout.strips[0];
+        };
+        runway(5, 2, 60, 6);
+        expect(strip()).toMatchObject({ service: "airstrip", stands: [] });
+        box(world, 20, 24, 5, 5, cell(M.Wall, 0));
+        expect(strip().service).toBe("airstrip");
+        box(world, 20, 18, 5, 6, cell(M.Wall, 0));
+        expect(strip()).toMatchObject({ service: "airfield", stands: [] });
+        box(world, 20, 20, 20, 8, cell(M.Wall, 0));
+        expect(strip().service).toBe("airport");
+        runway(10, 8, 4, 12);
+        runway(10, 8, 50, 11);
+        expect(strip()).toMatchObject({ y: 2, width: 6, service: "airport" });
+        expect(strip().stands.length).toBeGreaterThan(2);
+        expect(strip().stands[0]).toMatchObject({ reach: 5, dy: 1 });
+    });
+
+    it("tells a pond from the sea", () => {
+        const world = new World(60, 30);
+        box(world, 0, 0, 30, 30, WATER);
+        box(world, 40, 10, 8, 6, WATER);
+        box(world, 28, 10, 8, 2, cell(M.Jetty, 0));
+        const { waters, jetties } = new Layout(world);
+        expect(waters.map((b) => b.open)).toEqual([true, false]);
+        expect(waters[1]).toMatchObject({ cells: 48, depth: 3 });
+        expect(jetties).toHaveLength(1);
+        expect(jetties[0].waters).toBe(0);
     });
 });

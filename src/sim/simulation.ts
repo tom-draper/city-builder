@@ -34,6 +34,8 @@ export class Simulation {
     private weatherTimer = 70;
     private timers: Record<string, number> = {};
     private paths: PathFinder;
+    private doors: number[] = [];
+    private stops: number[] = [];
     private boatStarts: number[] = [];
     private deepWater: number[] = [];
     private pasture: number[] = [];
@@ -48,7 +50,9 @@ export class Simulation {
     /** Call after the layout updates. Refreshes spawn points and clears anything left stranded. */
     worldChanged(): void {
         const { tiles } = this.world;
-        this.boatStarts = this.layout.moorings;
+        this.doors = this.layout.buildings.flatMap((b) => b.doors);
+        this.stops = [...this.layout.gateways, ...this.doors.map((d) => this.layout.roadside[d]).filter((r) => r >= 0)];
+        this.boatStarts = this.layout.jetties.flatMap((j) => j.moorings);
         this.deepWater = [];
         this.pasture = [];
         for (let i = 0; i < tiles.length; i++) {
@@ -115,7 +119,7 @@ export class Simulation {
     }
 
     private grazing(x: number, y: number): boolean {
-        return this.world.inside(x, y) && this.layout.pasture[Math.floor(y) * this.world.w + Math.floor(x)] === 1;
+        return this.world.inside(x, y) && this.layout.pasture[Math.floor(y) * this.world.w + Math.floor(x)] > 0;
     }
 
     private far(a: number, b: number): number {
@@ -147,7 +151,7 @@ export class Simulation {
     };
 
     private updateCars(dt: number): void {
-        const stops = this.layout.carStops;
+        const { stops } = this;
         const wanted = Math.min(MAX.cars, stops.length * 0.55) * this.clock.activity;
         if (this.cars.length < wanted && this.every("cars", 0.25, dt)) {
             const start = pick(stops)!;
@@ -226,8 +230,7 @@ export class Simulation {
     };
 
     private updateWalkers(dt: number): void {
-        const doors = this.layout.doors;
-        const { clock } = this;
+        const { clock, doors } = this;
         const mood = clock.activity * (1 - this.weather * 0.7) * (clock.season === 3 ? 0.6 : 1);
         const wanted = Math.min(MAX.walkers, doors.length * 0.45) * mood;
         if (this.walkers.length < wanted && this.every("walkers", 0.2, dt)) {
