@@ -1,3 +1,4 @@
+import { BOATS, type Boat } from "../sim/boats";
 import type { Plane } from "../sim/planes";
 import type { Simulation } from "../sim/simulation";
 import type { Vehicle } from "../sim/traffic";
@@ -140,22 +141,7 @@ export class Scene {
         const snap = (n: number) => Math.round(n * v.scale) / v.scale;
         const dot = (x: number, y: number) => ctx.fillRect(snap(x - 0.5), snap(y - 0.5), 1, 1);
 
-        for (const b of sim.boats) {
-            const m = b.mover;
-            if (!seen(v, m.x, m.y, 8)) continue;
-            const x = snap(m.x);
-            const y = snap(m.y + Math.sin(sim.time * 1.6 + b.home) * 0.12);
-            if (!m.done) {
-                for (let k = 1; k < 5; k++) {
-                    ctx.fillStyle = `rgba(255,255,255,${0.5 - k * 0.1})`;
-                    const spread = 0.5 + k * 0.35;
-                    const back = 2 + k;
-                    for (const side of [-1, 1]) dot(x - m.dx * back - m.dy * side * spread, y - m.dy * back + m.dx * side * spread);
-                }
-            }
-            const img = S.BOAT[S.facing(m.dx, m.dy)];
-            ctx.drawImage(img, snap(x - img.width / 2), snap(y - img.height / 2));
-        }
+        for (const b of sim.boats) this.drawBoat(ctx, v, b, snap);
 
         for (const a of sim.animals) {
             if (!seen(v, a.x, a.y, 3)) continue;
@@ -257,6 +243,58 @@ export class Scene {
         }
     }
 
+    private drawBoat(ctx: CanvasRenderingContext2D, v: View, b: Boat, snap: (n: number) => number): void {
+        const { sim } = this;
+        const { half, speed } = BOATS[b.kind];
+        if (!seen(v, b.x, b.y, half * 2 + 8)) return;
+        const [cos, sin] = [Math.cos(b.angle), Math.sin(b.angle)];
+        const at = (ahead: number, side: number, size = 1) =>
+            ctx.fillRect(snap(b.x + cos * ahead - sin * side - size / 2), snap(b.y + sin * ahead + cos * side - size / 2), size, size);
+
+        // The wash spreads out behind, longer the faster it goes.
+        const pace = b.speed / speed;
+        if (b.kind !== "rowing" && pace > 0.15) {
+            const length = Math.round((half + b.speed) * pace * 1.4);
+            for (let k = 0; k < length; k++) {
+                ctx.fillStyle = `rgba(255,255,255,${0.55 * pace * (1 - k / length)})`;
+                const spread = Math.min(half, 2.5) * 0.4 + k * 0.28;
+                for (const side of [-1, 1]) at(-half - k * 0.9, side * spread);
+                if (k < length / 2) at(-half - k * 0.9, 0);
+            }
+        }
+
+        const turn = S.heading(b.angle);
+        const img = S.BOATS[b.kind][b.livery][turn];
+        const x = b.x - img.width / 2;
+        const y = b.y - img.height / 2 + (half < 6 ? Math.sin(sim.time * 1.6 + b.livery * 2 + b.x * 0.1) * 0.12 : 0);
+        ctx.globalAlpha = 0.25;
+        ctx.drawImage(S.BOAT_SHADOWS[b.kind][turn], snap(x + 0.4), snap(y + 0.6));
+        ctx.globalAlpha = 1;
+        ctx.drawImage(img, snap(x), snap(y));
+
+        if (b.crew) {
+            ctx.fillStyle = S.SHIRTS[b.crew.shirt];
+            at(b.kind === "rowing" ? 0 : -1.4, 0, 0.8);
+            if (b.kind === "rowing") {
+                const stroke = Math.sin(sim.time * 3.2) * Math.min(1, b.speed);
+                ctx.fillStyle = "#e8d6b3";
+                for (const side of [-1, 1]) for (const out of [1.6, 2.2, 2.8]) at(-stroke * (out - 1) * 0.7, side * out, 0.5);
+            }
+        }
+        // The sail swings out to the side the wind is not on.
+        if (b.kind === "sail" && b.stage !== "moored") {
+            const { wind } = sim;
+            const across = cos * wind.y - sin * wind.x;
+            const boom = 0.35 + 0.6 * Math.max(0, cos * wind.x + sin * wind.y);
+            const side = across >= 0 ? 1 : -1;
+            const sail = (far: number, lift: number) => at(1.2 - Math.cos(boom) * far - lift, side * (Math.sin(boom) * far + Math.sin((far / 4.5) * Math.PI) * 0.7));
+            ctx.fillStyle = "rgba(11,42,69,0.25)";
+            for (let far = 0; far <= 4.5; far += 0.5) sail(far, 0.6);
+            ctx.fillStyle = S.sailColour(b.livery);
+            for (let far = 0; far <= 4.5; far += 0.5) sail(far, 0);
+        }
+    }
+
     /** A flicker in front of each engine while it is running. */
     private drawPropellers(ctx: CanvasRenderingContext2D, p: Plane, snap: (n: number) => number): void {
         const engines = { prop: [[3.6, 0]], biplane: [[3.6, 0]], turboprop: [[2.8, -2], [2.8, 2]], jet: [], airliner: [] }[p.kind];
@@ -326,7 +364,13 @@ export class Scene {
             for (const p of layout.lamps) spot(this.glowOf(p.cells[0]), p.x, p.y, 6 + Math.sqrt(p.cells.length) * 3, night * 0.75);
             for (const g of layout.windows) if (this.roomLit(g.cells[0])) spot(this.roomGlow, g.x, g.y + 1, 4 + g.cells.length * 0.4, night * 0.3);
             for (const c of sim.cars) if (!c.parked || c.dwell > 0) spot(this.carGlow, c.mover.x + c.mover.dx * 3.5, c.mover.y + c.mover.dy * 3.5, 5, night * 0.8);
-            for (const b of sim.boats) spot(this.lampGlow, b.mover.x, b.mover.y, 6, night * 0.6);
+            for (const b of sim.boats) {
+                if (b.stage === "moored" && b.kind !== "ferry") continue;
+                // Ships are lit from end to end.
+                const { half } = BOATS[b.kind];
+                const lamps = half > 4 ? [-0.6, 0, 0.6] : [0];
+                for (const f of lamps) spot(this.lampGlow, b.x + Math.cos(b.angle) * half * f, b.y + Math.sin(b.angle) * half * f, 4 + half, night * 0.6);
+            }
             for (const p of sim.planes) {
                 // Landing lights reach out ahead once it is near the ground.
                 const ahead = p.stage === "parked" ? 0 : 7;
@@ -398,7 +442,7 @@ export class Scene {
                 const d = forward ? 0.35 : -0.35;
                 for (const side of [-0.35, 0.35]) ctx.rect(at.x + dx * d + dy * side - 0.15, at.y + dy * d + dx * side - 0.15, 0.3, 0.3);
             }
-            if (forward) for (const b of sim.boats) ctx.rect(b.mover.x - 0.5, b.mover.y - 0.5, 1, 1);
+            if (forward) for (const b of sim.boats) if (b.stage !== "moored") ctx.rect(b.x - 0.5, b.y - 0.5, 1, 1);
             else if (sim.time % 1.2 < 0.6) for (const p of sim.planes) if (p.stage !== "parked") ctx.rect(p.x - 0.5, p.y - 0.5, 1, 1);
             ctx.fill();
         };

@@ -1,3 +1,4 @@
+import type { BoatKind } from "../sim/boats";
 import type { PlaneKind } from "../sim/planes";
 import type { VehicleKind } from "../sim/traffic";
 
@@ -48,8 +49,6 @@ export function vehicle(kind: VehicleKind, colour: number): string[] {
 }
 
 export const TRACTOR = sprite(["kk.k.", "drgrn", "kk.k."], { k: "#2c2a28", d: "#8a6a4a", r: "#c8372d", g: GLASS, n: "#e2483d" });
-
-export const BOAT = sprite([".hhh.", "hdnhh", ".hhh."], { h: "#f7f4ea", d: "#b98a5a", n: "#e2483d" });
 
 export const SHEEP = sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" });
 export const COW = sprite(["wkwb"], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" });
@@ -202,6 +201,130 @@ export const PLANES = Object.fromEntries(
 export const PLANE_SHADOWS = Object.fromEntries(
     Object.entries(PLANE_ROWS).map(([kind, rows]) => [kind, turned(rows, Object.fromEntries([..."bawdegks"].map((c) => [c, "#000"])))]),
 ) as Record<PlaneKind, HTMLCanvasElement[]>;
+
+// Boats face right. h is the hull, d the deck, a the accent, w a cabin or white paint, g glass, and digits are cargo.
+const BOAT_ROWS: Record<BoatKind, string[]> = {
+    rowing: [
+        ".hhh.",
+        "hdadh",
+        ".hhh.",
+    ],
+    sail: [
+        ".hhhh..",
+        "haddddh",
+        ".hhhh..",
+    ],
+    motor: [
+        ".hhhhh.",
+        "kddgahh",
+        ".hhhhh.",
+    ],
+    fishing: [
+        ".hhhhh.",
+        "hdkwgah",
+        ".hhhhh.",
+    ],
+    ferry: [
+        ".hhhhhhhhh.",
+        "hawwwwwwwah",
+        "hwgwaaawgwh",
+        "hawwwwwwwah",
+        ".hhhhhhhhh.",
+    ],
+    cargo: [
+        ".hhhhhhhhhhhhhhhhhh..",
+        "hwwwd11d23d41d32d1hh.",
+        "hakwg33d12d24d13d2dhh",
+        "hwwwd24d41d13d22d3hh.",
+        ".hhhhhhhhhhhhhhhhhh..",
+    ],
+    liner: [
+        ".hhoohoohoohoohhhhh..",
+        "hwwwwwwwwwwwwwwwwhhh.",
+        "hdpppdwakwakwdpdwwghh",
+        "hwwwwwwwwwwwwwwwwhhh.",
+        ".hhoohoohoohoohhhhh..",
+    ],
+};
+
+type Paint = { h: string; d: string; a: string };
+const TIMBER = "#b98a5a";
+const HULLS: Record<BoatKind, Paint[]> = {
+    rowing: [
+        { h: "#f7f4ea", d: TIMBER, a: "#8a6a4a" },
+        { h: "#8a4f2f", d: "#c79a6a", a: "#6d3c22" },
+        { h: "#2f9e63", d: TIMBER, a: "#f7f4ea" },
+        { h: "#e2483d", d: TIMBER, a: "#f7f4ea" },
+        { h: "#24344f", d: TIMBER, a: "#f2b632" },
+    ],
+    sail: [
+        { h: "#f7f4ea", d: TIMBER, a: "#ffffff" },
+        { h: "#24344f", d: "#c79a6a", a: "#e2483d" },
+        { h: "#8a4f2f", d: "#d9b98a", a: "#f3e2bd" },
+        { h: "#f7f4ea", d: "#8fc7d8", a: "#2f7fd1" },
+        { h: "#7c2f45", d: TIMBER, a: "#f2b632" },
+    ],
+    motor: [
+        { h: "#ffffff", d: "#d8c3a0", a: "#e2483d" },
+        { h: "#24344f", d: "#f4f1e6", a: "#8fc7d8" },
+        { h: "#f2b632", d: "#fff3d0", a: "#39424c" },
+        { h: "#ffffff", d: "#c7d1d8", a: "#2746c9" },
+        { h: "#c8372d", d: "#f4f1e6", a: "#ffffff" },
+    ],
+    fishing: [
+        { h: "#2f7fd1", d: TIMBER, a: "#e2483d" },
+        { h: "#c8372d", d: "#a87b50", a: "#2c4a63" },
+        { h: "#2f7a52", d: TIMBER, a: "#f2b632" },
+        { h: "#39424c", d: "#a87b50", a: "#e8793a" },
+        { h: "#1f9aa8", d: TIMBER, a: "#f7f4ea" },
+    ],
+    ferry: [
+        { h: "#24344f", d: "#cfd7de", a: "#e2483d" },
+        { h: "#2f7a52", d: "#cfd7de", a: "#f2b632" },
+        { h: "#c8372d", d: "#cfd7de", a: "#24344f" },
+        { h: "#2746c9", d: "#cfd7de", a: "#f2b632" },
+        { h: "#39424c", d: "#cfd7de", a: "#1f9aa8" },
+    ],
+    cargo: [
+        { h: "#8f2f2a", d: "#6b5148", a: "#f2b632" },
+        { h: "#24344f", d: "#4d5864", a: "#e2483d" },
+        { h: "#2c3a36", d: "#55645e", a: "#2f9e63" },
+        { h: "#39424c", d: "#5a646e", a: "#2f7fd1" },
+        { h: "#1f5f74", d: "#4c6b75", a: "#f4f1e6" },
+    ],
+    liner: [
+        { h: "#ffffff", d: "#d8c3a0", a: "#2746c9" },
+        { h: "#24344f", d: "#d8c3a0", a: "#e2483d" },
+        { h: "#ffffff", d: "#d8c3a0", a: "#e8793a" },
+        { h: "#eaf2f4", d: "#c79a6a", a: "#1f9aa8" },
+        { h: "#ffffff", d: "#d8c3a0", a: "#7c2f45" },
+    ],
+};
+const BOXES = ["#e2483d", "#2f7fd1", "#2f9e63", "#e8793a", "#f2b632", "#8fc7d8", "#7c2f45"];
+
+/** Pads a sprite with clear rows until it is as tall as it is long, so it can be turned about its middle. */
+function square(rows: string[]): string[] {
+    const n = rows[0].length;
+    const clear = Array.from({ length: (n - rows.length) / 2 }, () => ".".repeat(n));
+    return [...clear, ...rows, ...clear];
+}
+
+/** Every boat by kind, livery and heading. */
+export const BOATS = Object.fromEntries(
+    Object.entries(BOAT_ROWS).map(([kind, rows]) => [
+        kind,
+        HULLS[kind as BoatKind].map((paint, k) => {
+            const cargo = Object.fromEntries([1, 2, 3, 4].map((n) => [n, BOXES[(n * 2 + k * 3) % BOXES.length]]));
+            return turned(square(rows), { ...paint, ...cargo, w: "#f7f7f2", g: GLASS, k: "#39424c", o: "#e8793a", p: "#4fc3e0" });
+        }),
+    ]),
+) as Record<BoatKind, HTMLCanvasElement[][]>;
+
+export const sailColour = (livery: number): string => HULLS.sail[livery].a;
+
+export const BOAT_SHADOWS = Object.fromEntries(
+    Object.entries(BOAT_ROWS).map(([kind, rows]) => [kind, turned(square(rows), Object.fromEntries([..."hdawgkop1234"].map((c) => [c, "#0b2a45"])))]),
+) as Record<BoatKind, HTMLCanvasElement[]>;
 
 export const SHIRTS = ["#e2483d", "#2f7fd1", "#f2b632", "#2f9e63", "#f4f1e6", "#a64fb0", "#39424c", "#f08bb0"];
 export const SKINS = ["#f3cfa8", "#d9a173", "#a86f47", "#6d452d"];
