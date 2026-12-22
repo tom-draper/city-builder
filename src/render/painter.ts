@@ -1,7 +1,7 @@
 import { formatColour } from "../world/cell";
 import { M } from "../world/materials";
 import { hash, noise } from "../world/random";
-import type { World } from "../world/world";
+import type { Box, World } from "../world/world";
 import { hex, mix, rgb } from "./colour";
 
 /** Shades each change of season passes through. */
@@ -59,8 +59,8 @@ class Sheet {
         this.px = new Uint32Array(this.image.data.buffer);
     }
 
-    show(): void {
-        this.ctx.putImageData(this.image, 0, 0);
+    show(b: Box): void {
+        this.ctx.putImageData(this.image, 0, 0, b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1);
     }
 }
 
@@ -89,19 +89,23 @@ export class Painter {
         const { autumn, snow } = hold(year);
         const held = Math.round(autumn * STEPS) * 1000 + Math.round(snow * STEPS);
         if (this.world.revision === this.revision && held === this.step) return;
+        const { w, h, cells } = this.world;
+        // A new season repaints everything, an edit only the pixels around it.
+        const changed = this.world.takeChanged();
+        const b = held !== this.step || this.revision < 0 ? { x0: 0, y0: 0, x1: w - 1, y1: h - 1 } : changed;
         this.revision = this.world.revision;
         this.step = held;
-        const { w, cells } = this.world;
-        for (let i = 0; i < cells.length; i++) {
-            const c = cells[i];
-            const x = i % w;
-            const y = (i / w) | 0;
-            const paper = x % 8 === 4 && y % 8 === 4 ? PAPER_DOT : PAPER;
-            this.drawing.px[i] = c === 0 ? paper : inSeason(c >>> 24, c & 0xffffff, x, y, year);
-            this.blank.px[i] = c === 0 ? paper : 0;
+        if (!b) return;
+        for (let y = b.y0; y <= b.y1; y++) {
+            for (let x = b.x0, i = y * w + x; x <= b.x1; x++, i++) {
+                const c = cells[i];
+                const paper = x % 8 === 4 && y % 8 === 4 ? PAPER_DOT : PAPER;
+                this.drawing.px[i] = c === 0 ? paper : inSeason(c >>> 24, c & 0xffffff, x, y, year);
+                this.blank.px[i] = c === 0 ? paper : 0;
+            }
         }
-        this.drawing.show();
-        this.blank.show();
+        this.drawing.show(b);
+        this.blank.show(b);
     }
 }
 
