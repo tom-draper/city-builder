@@ -67,6 +67,12 @@ export class Wilds {
         return this.animals.filter((a) => a.kind === kind && a.going === null && (!plots || plots.includes(a.home))).length;
     }
 
+    /** How many live in or around this piece of land. Deer that sleep in a wood spend their days beside it. */
+    living(kind: WildKind, plots: readonly number[]): number {
+        const range = this.ranges[kind].find((r) => plots.some((p) => r.plots.has(p)));
+        return range ? this.count(kind, [...range.plots]) : 0;
+    }
+
     reset(): void {
         this.animals = [];
         for (const kind of WILD) this.age[kind].fill(0);
@@ -86,11 +92,18 @@ export class Wilds {
         }
     }
 
-    /** Foxes live in any fair-sized wood, so long as there are rabbits within reach of it. */
+    /** Foxes live in any fair-sized wood within reach of enough rabbits, biggest first, until the rabbits are spoken for. */
     private findDens(): void {
-        this.ranges.fox = this.habitat.woods
-            .filter((w) => w.trees >= FOX.trees && this.preyNear(w) >= FOX.rabbits)
-            .map((w) => ({ plots: new Set(w.plots), room: w.trees >= 1200 ? 2 : 1 }));
+        let spare = Math.floor(this.count("rabbit") / FOX.rabbits);
+        this.ranges.fox = [];
+        const woods = this.habitat.woods.filter((w) => w.trees >= FOX.trees).sort((a, b) => b.trees - a.trees);
+        for (const w of woods) {
+            if (spare === 0) return;
+            if (this.preyNear(w) < FOX.rabbits) continue;
+            const room = Math.min(spare, w.trees >= 1200 ? 2 : 1);
+            spare -= room;
+            this.ranges.fox.push({ plots: new Set(w.plots), room });
+        }
     }
 
     /** Rabbits a fox living in this wood could get to. */

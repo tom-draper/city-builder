@@ -78,8 +78,8 @@ function woodText(sim: Simulation, x: number, y: number): string | null {
     const wood = sim.habitat.woods.find((w) => w.plots.includes(sim.habitat.plot(x, y)));
     if (!wood) return null;
     if (wood.trees < SONGBIRDS) return `Trees. Songbirds want ${SONGBIRDS} pixels of them together, and there are ${wood.trees}`;
-    const { deer, fox } = { deer: sim.wilds.count("deer", wood.plots), fox: sim.wilds.count("fox", wood.plots) };
-    const here = [deer > 0 && "deer", fox > 0 && "a fox"].filter(Boolean).join(" and ");
+    const { deer, fox } = { deer: sim.wilds.living("deer", wood.plots), fox: sim.wilds.living("fox", wood.plots) };
+    const here = [deer > 0 && "deer", fox > 0 && (fox > 1 ? "foxes" : "a fox")].filter(Boolean).join(" and ");
     if (here) return `Wood. Home to ${here}`;
     if (woodReady(wood)) return "Wood. Quiet enough for deer, if it stays that way";
     const need = short([[wood.quiet, DEER.trees, "pixels of trees away from roads and buildings"], [wood.grazing, DEER.grazing, "pixels of quiet grass beside it"]]);
