@@ -1,3 +1,4 @@
+import type { Plane } from "../sim/planes";
 import type { Simulation } from "../sim/simulation";
 import type { Vehicle } from "../sim/traffic";
 import { colourOf, formatColour } from "../world/cell";
@@ -125,10 +126,10 @@ export class Scene {
         const alpha = 0.1 * (1 - sim.clock.darkness) * (1 - sim.weather);
         if (alpha <= 0.005) return;
         const size = this.clouds.width;
-        const drift = Math.round(((sim.time * 2) % size) * v.scale) / v.scale;
+        const wrap = (n: number) => Math.round((((n % size) + size) % size) * v.scale) / v.scale - size;
         ctx.globalAlpha = alpha;
-        for (let y = 0; y < v.y1; y += size) {
-            for (let x = drift - size; x < v.x1; x += size) ctx.drawImage(this.clouds, x, y, size, size);
+        for (let y = wrap(sim.drift.y); y < v.y1; y += size) {
+            for (let x = wrap(sim.drift.x); x < v.x1; x += size) ctx.drawImage(this.clouds, x, y, size, size);
         }
         ctx.globalAlpha = 1;
         ctx.drawImage(this.painter.paper, 0, 0);
@@ -235,14 +236,16 @@ export class Scene {
         }
 
         for (const p of sim.planes) {
-            const facing = p.strip.horizontal ? S.facing(p.dir, 0) : S.facing(0, p.dir);
-            const img = S.PLANES[p.colour][facing];
+            if (!seen(v, p.x, p.y, 28)) continue;
+            const turn = S.heading(p.angle);
+            const img = S.PLANES[p.kind][p.livery][turn];
             const x = p.x - img.width / 2;
             const y = p.y - img.height / 2;
-            ctx.globalAlpha = p.grounded ? 0.3 : 0.2;
-            ctx.drawImage(S.PLANE_SHADOW[facing], snap(x + 0.5 + p.altitude * 0.4), snap(y + 0.7 + p.altitude * 0.7));
+            ctx.globalAlpha = p.altitude < 1 ? 0.3 : 0.2;
+            ctx.drawImage(S.PLANE_SHADOWS[p.kind][turn], snap(x + 0.5 + p.altitude * 0.4), snap(y + 0.7 + p.altitude * 0.7));
             ctx.globalAlpha = 1;
             ctx.drawImage(img, snap(x), snap(y));
+            this.drawPropellers(ctx, p, snap);
         }
 
         ctx.globalAlpha = 0.16;
@@ -251,6 +254,20 @@ export class Scene {
         for (const b of sim.birds) {
             const flap = Math.sin(sim.time * 9 + b.phase) > 0.2 && Math.sin(sim.time * 0.9 + b.phase) > -0.3;
             ctx.drawImage(S.BIRD[flap ? 0 : 1], snap(b.x), snap(b.y));
+        }
+    }
+
+    /** A flicker in front of each engine while it is running. */
+    private drawPropellers(ctx: CanvasRenderingContext2D, p: Plane, snap: (n: number) => number): void {
+        const engines = { prop: [[3.6, 0]], biplane: [[3.6, 0]], turboprop: [[2.8, -2], [2.8, 2]], jet: [], airliner: [] }[p.kind];
+        if (p.stage === "parked" && p.wait <= 0) return;
+        ctx.fillStyle = `rgba(255,255,255,${(this.sim.time * 13) % 1 < 0.5 ? 0.7 : 0.35})`;
+        const [cos, sin] = [Math.cos(p.angle), Math.sin(p.angle)];
+        for (const [ahead, side] of engines) {
+            for (const blade of [-1, -0.5, 0, 0.5, 1]) {
+                const across = side + blade;
+                ctx.fillRect(snap(p.x + cos * ahead - sin * across - 0.25), snap(p.y + sin * ahead + cos * across - 0.25), 0.5, 0.5);
+            }
         }
     }
 
@@ -310,7 +327,11 @@ export class Scene {
             for (const g of layout.windows) if (this.roomLit(g.cells[0])) spot(this.roomGlow, g.x, g.y + 1, 4 + g.cells.length * 0.4, night * 0.3);
             for (const c of sim.cars) if (!c.parked || c.dwell > 0) spot(this.carGlow, c.mover.x + c.mover.dx * 3.5, c.mover.y + c.mover.dy * 3.5, 5, night * 0.8);
             for (const b of sim.boats) spot(this.lampGlow, b.mover.x, b.mover.y, 6, night * 0.6);
-            for (const p of sim.planes) spot(this.carGlow, p.x, p.y, 8, night * 0.7);
+            for (const p of sim.planes) {
+                // Landing lights reach out ahead once it is near the ground.
+                const ahead = p.stage === "parked" ? 0 : 7;
+                spot(this.carGlow, p.x + Math.cos(p.angle) * ahead, p.y + Math.sin(p.angle) * ahead, 9, night * 0.8 * (1 - p.altitude / 25));
+            }
         }
 
         ctx.save();
@@ -378,7 +399,7 @@ export class Scene {
                 for (const side of [-0.35, 0.35]) ctx.rect(at.x + dx * d + dy * side - 0.15, at.y + dy * d + dx * side - 0.15, 0.3, 0.3);
             }
             if (forward) for (const b of sim.boats) ctx.rect(b.mover.x - 0.5, b.mover.y - 0.5, 1, 1);
-            else if (sim.time % 1.2 < 0.6) for (const p of sim.planes) ctx.rect(p.x - 0.5, p.y - 0.5, 1, 1);
+            else if (sim.time % 1.2 < 0.6) for (const p of sim.planes) if (p.stage !== "parked") ctx.rect(p.x - 0.5, p.y - 0.5, 1, 1);
             ctx.fill();
         };
         lights("#fff3cf", true);
