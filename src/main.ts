@@ -37,6 +37,7 @@ const sim = new Simulation(world, layout);
 if (restored) {
     sim.clock.hour = restored.hour;
     sim.clock.year = restored.year;
+    sim.people.populate(restored.people);
 }
 
 const painter = new Painter(world);
@@ -71,7 +72,7 @@ let saveTimer = 0;
 let storageWorks = true;
 
 function snapshot(): string {
-    return serialise(world.w, world.h, world.cells, sim.clock.hour, sim.clock.year);
+    return serialise(world.w, world.h, world.cells, sim.clock.hour, sim.clock.year, sim.people.count);
 }
 
 function saveNow(): void {
@@ -372,8 +373,15 @@ function showTime(): void {
 }
 
 function showPopulation(): void {
-    const n = layout.population;
-    $("population").textContent = n === 0 ? "No people yet" : n === 1 ? "1 person" : `${n.toLocaleString()} people`;
+    const n = sim.people.count;
+    const text = n === 0 ? "No people yet" : n === 1 ? "1 person" : `${n.toLocaleString()} people`;
+    const { advice } = sim.people;
+    if ($("population").textContent !== text) {
+        $("population").textContent = text;
+        // Whoever has moved in is still there after a refresh.
+        saveSoon();
+    }
+    if ($("advice").textContent !== advice) $("advice").textContent = advice;
 }
 
 // Undo, maps and files
@@ -392,14 +400,24 @@ function showHistory(): void {
     $<HTMLButtonElement>("redo").disabled = !history.canRedo;
 }
 
+/** Who lived in each city that a new map replaced, so undo brings them back too. */
+let known: { cells: Uint32Array; people: number }[] = [];
+
+function bringBack(): void {
+    refresh();
+    const city = known.find((k) => k.cells.every((c, i) => c === world.cells[i]));
+    if (city) sim.people.populate(city.people);
+    showHistory();
+}
+
 function undo(): void {
     history.undo();
-    showHistory();
+    bringBack();
 }
 
 function redo(): void {
     history.redo();
-    showHistory();
+    bringBack();
 }
 
 $("undo").addEventListener("click", undo);
@@ -407,12 +425,16 @@ $("redo").addEventListener("click", redo);
 
 const isBlank = () => world.cells.every((c) => c === EMPTY);
 
-function replaceMap(next: Uint32Array, message: string): void {
+function replaceMap(next: Uint32Array, message: string, people = Infinity): void {
+    const before = { cells: world.cells.slice(), people: sim.people.count };
     const undoable = !isBlank();
     history.replace(next);
     refresh();
     sim.reset();
+    sim.people.populate(people);
     sim.warmUp();
+    known = [before, { cells: next, people: sim.people.count }];
+    showPopulation();
     showHistory();
     $("menu").hidePopover();
     toast(undoable ? `${message} Undo brings your city back.` : message);
@@ -487,7 +509,7 @@ file.addEventListener("change", async () => {
         toast("That file is not a saved city. Choose a file made with Save to a file.");
         return;
     }
-    replaceMap(data.cells, "City opened.");
+    replaceMap(data.cells, "City opened.", data.people);
     sim.clock.hour = data.hour;
     sim.clock.year = data.year;
 });
@@ -618,6 +640,7 @@ resize();
 camera.zoomTo(Math.max(3, Math.round(Math.max(view.width / 300, view.height / 190))));
 
 let last = performance.now();
+let lastCount = 0;
 
 function frame(now: number): void {
     const real = Math.min(0.1, (now - last) / 1000);
@@ -630,6 +653,12 @@ function frame(now: number): void {
     painter.update(sim.clock.year);
     scene.draw(ctx, camera, input.preview);
     showTime();
+    if (now - lastCount > 500) {
+        lastCount = now;
+        showPopulation();
+        const news = sim.news.shift();
+        if (news) toast(news);
+    }
     requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
