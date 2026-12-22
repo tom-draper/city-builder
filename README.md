@@ -46,7 +46,7 @@ Nobody brings these. They turn up in ones and twos once the land has suited them
 | Gulls | A sandy shore, or fishing boats to follow |
 | Rabbits | A meadow away from roads and buildings, with 40 pixels of flowers, 300 of grass and 25 of trees or hedge to hide in |
 | Deer | 500 pixels of trees far from roads and buildings, with quiet grass beside them |
-| Fox | A wood of 300 pixels with rabbits not far off. Out at night |
+| Fox | A wood of 300 pixels with rabbits not far off, four to each fox. Out at night |
 | Geese | Woods and water to fly over, in spring and autumn |
 
 They notice each other, and you. Rabbits and deer bolt from people, cars, low planes and building work, dogs chase birds up, and cows lie down before it rains.
