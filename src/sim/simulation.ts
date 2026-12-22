@@ -1,27 +1,25 @@
 import type { Building, Layout } from "../world/layout";
-import { M } from "../world/materials";
 import { between, pick } from "../world/random";
 import type { World } from "../world/world";
+import { Harbour, type Boat } from "./boats";
 import { Clock } from "./clock";
-import { Mover } from "./mover";
-import { PathFinder, type StepCost } from "./path";
+import { PathFinder } from "./path";
 import { People, type Resident, type Walker } from "./people";
 import { Airways, type Plane } from "./planes";
 import { Traffic, type Vehicle } from "./traffic";
 
-export type Boat = { mover: Mover; home: number; wait: number; heading: boolean };
 export type Animal = { x: number; y: number; tx: number; ty: number; sheep: boolean; wait: number; left: boolean };
 export type Bird = { x: number; y: number; vx: number; vy: number; phase: number };
 export type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; dust: boolean };
 
-const MAX = { boats: 24, animals: 80, birds: 40, puffs: 260 };
+const MAX = { animals: 80, birds: 40, puffs: 260 };
 
 export class Simulation {
     readonly clock = new Clock();
     readonly people: People;
     readonly traffic: Traffic;
     readonly airways: Airways;
-    boats: Boat[] = [];
+    readonly harbour: Harbour;
     animals: Animal[] = [];
     birds: Bird[] = [];
     puffs: Puff[] = [];
@@ -39,14 +37,13 @@ export class Simulation {
     private weatherTimer = 70;
     private timers: Record<string, number> = {};
     readonly paths: PathFinder;
-    private boatStarts: number[] = [];
-    private deepWater: number[] = [];
     private pasture: number[] = [];
 
     constructor(readonly world: World, readonly layout: Layout) {
         this.people = new People(this);
         this.traffic = new Traffic(this);
         this.airways = new Airways(this);
+        this.harbour = new Harbour(this);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
     }
@@ -63,6 +60,10 @@ export class Simulation {
         return this.airways.planes;
     }
 
+    get boats(): Boat[] {
+        return this.harbour.boats;
+    }
+
     /** Which way the wind is blowing, as a push of about one. It swings round slowly, and now and then turns right about. */
     get wind(): { x: number; y: number } {
         const t = this.time + this.breeze;
@@ -74,12 +75,12 @@ export class Simulation {
     // Things people do that other parts of the city look after.
 
     /** Where to go to take a boat out, if there is one to spare. */
-    boatFor(_who: Resident): number | null {
-        return null;
+    boatFor(who: Resident): number | null {
+        return this.harbour.book(who);
     }
 
-    castOff(_who: Resident): boolean {
-        return false;
+    castOff(who: Resident): boolean {
+        return this.harbour.board(who);
     }
 
     planeFor(who: Resident): number | null {
@@ -100,19 +101,16 @@ export class Simulation {
     /** Call after the layout updates. Refreshes spawn points and clears anything left stranded. */
     worldChanged(): void {
         const { tiles } = this.world;
-        this.boatStarts = this.layout.jetties.flatMap((j) => j.moorings);
-        this.deepWater = [];
         this.pasture = [];
         for (let i = 0; i < tiles.length; i++) {
-            if (this.layout.depth[i] >= 2) this.deepWater.push(i);
             if (this.layout.pasture[i]) this.pasture.push(i);
         }
 
         this.traffic.worldChanged();
         this.people.worldChanged();
-        this.boats = this.boats.filter((b) => tiles[b.mover.tile] === M.Water);
         this.animals = this.animals.filter((a) => this.grazing(a.x, a.y));
         this.airways.worldChanged();
+        this.harbour.worldChanged();
     }
 
     /** Removes everything alive, for when a different map is loaded. */
@@ -120,7 +118,7 @@ export class Simulation {
         this.people.reset();
         this.traffic.reset();
         this.traffic.worldChanged();
-        this.boats = [];
+        this.harbour.reset();
         this.animals = [];
         this.birds = [];
         this.airways.reset();
@@ -138,7 +136,7 @@ export class Simulation {
         this.drift.y += wind.y * 2 * dt;
         this.people.update(dt);
         this.traffic.update(dt);
-        this.updateBoats(dt);
+        this.harbour.update(dt);
         this.updateAnimals(dt);
         this.airways.update(dt);
         this.updateBirds(dt);
@@ -198,45 +196,6 @@ export class Simulation {
         }
         this.clock.year = year;
         this.news = [];
-    }
-
-    // Boats
-
-    private readonly sailCost: StepCost = (to) => {
-        if (this.world.tiles[to] !== M.Water) return Infinity;
-        return this.layout.depth[to] >= 2 ? 1 : 3;
-    };
-
-    private updateBoats(dt: number): void {
-        const day = this.clock.hour > 5 && this.clock.hour < 19;
-        const wanted = Math.min(MAX.boats, Math.ceil(this.boatStarts.length / 12), Math.floor(this.people.count / 10));
-        if (day && this.boatStarts.length > 0 && this.boats.length < wanted && this.every("boats", 3, dt)) {
-            const start = pick(this.boatStarts)!;
-            const path = this.voyage(start);
-            if (path) this.boats.push({ mover: new Mover(path, this.world.w), home: start, wait: 0, heading: false });
-        }
-        for (const b of this.boats) {
-            const m = b.mover;
-            if (!m.done) {
-                if (this.world.tiles[m.next!] !== M.Water) m.follow([m.tile]);
-                else m.advance(2.6 * dt);
-                if (m.done) b.wait = between(8, 40);
-                continue;
-            }
-            b.wait -= dt;
-            if (b.wait > 0) continue;
-            b.heading = !day || Math.random() < 0.25;
-            const path = b.heading ? this.paths.find(m.tile, b.home, this.sailCost) : this.voyage(m.tile);
-            if (path) m.follow(path);
-            else b.wait = 5;
-        }
-        this.boats = this.boats.filter((b) => !(b.heading && b.mover.tile === b.home));
-    }
-
-    private voyage(from: number): number[] | null {
-        const goal = pick(this.deepWater);
-        if (goal === undefined || this.far(from, goal) < 10 || this.far(from, goal) > 150) return null;
-        return this.paths.find(from, goal, this.sailCost, 12000);
     }
 
     // Animals

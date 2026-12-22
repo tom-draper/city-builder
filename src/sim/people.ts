@@ -370,7 +370,7 @@ export class People {
         const roll = Math.random();
         if (r.errand !== "home" && roll < 0.55) return home;
         if (!r.child && fine && hour < 18 && roll < 0.22) {
-            const boat = sim.boatFor(r);
+            const boat = roll < 0.15 ? sim.boatFor(r) : null;
             if (boat !== null) return { errand: "boat", cell: boat, inside: false };
             const plane = sim.planeFor(r);
             if (plane !== null) return { errand: "fly", cell: plane, inside: false };
