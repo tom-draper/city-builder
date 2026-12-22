@@ -6,7 +6,7 @@ import { Clock } from "./clock";
 import { Mover } from "./mover";
 import { PathFinder, type StepCost } from "./path";
 import { People, type Resident, type Walker } from "./people";
-import { Plane } from "./planes";
+import { Airways, type Plane } from "./planes";
 import { Traffic, type Vehicle } from "./traffic";
 
 export type Boat = { mover: Mover; home: number; wait: number; heading: boolean };
@@ -20,15 +20,18 @@ export class Simulation {
     readonly clock = new Clock();
     readonly people: People;
     readonly traffic: Traffic;
+    readonly airways: Airways;
     boats: Boat[] = [];
     animals: Animal[] = [];
     birds: Bird[] = [];
-    planes: Plane[] = [];
     puffs: Puff[] = [];
     /** Seconds of simulated time, for animation. */
     time = 0;
     /** Rain or snow strength, 0 to 1. */
     weather = 0;
+    /** How far the clouds have drifted. */
+    readonly drift = { x: 0, y: 0 };
+    private readonly breeze = Math.random() * 2000;
     /** Announcements nobody has read yet. */
     news: string[] = [];
     private readonly told = new Set<string>();
@@ -43,6 +46,7 @@ export class Simulation {
     constructor(readonly world: World, readonly layout: Layout) {
         this.people = new People(this);
         this.traffic = new Traffic(this);
+        this.airways = new Airways(this);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
     }
@@ -53,6 +57,18 @@ export class Simulation {
 
     get walkers(): Walker[] {
         return this.people.walkers;
+    }
+
+    get planes(): Plane[] {
+        return this.airways.planes;
+    }
+
+    /** Which way the wind is blowing, as a push of about one. It swings round slowly, and now and then turns right about. */
+    get wind(): { x: number; y: number } {
+        const t = this.time + this.breeze;
+        const angle = 1.1 * Math.sin(t / 113) + 1.3 * Math.sin(t / 271);
+        const force = 0.8 + 0.3 * Math.sin(t / 47) + this.weather * 0.7;
+        return { x: Math.cos(angle) * force, y: Math.sin(angle) * force };
     }
 
     // Things people do that other parts of the city look after.
@@ -66,17 +82,19 @@ export class Simulation {
         return false;
     }
 
-    planeFor(_who: Resident): number | null {
-        return null;
+    planeFor(who: Resident): number | null {
+        return this.airways.book(who);
     }
 
-    takeOff(_who: Resident): boolean {
-        return false;
+    takeOff(who: Resident): boolean {
+        return this.airways.board(who);
     }
 
     /** The airport flights are leaving from, if any are. */
     departures(): Building | null {
-        return null;
+        const { hour } = this.clock;
+        const strip = hour > 6 && hour < 21 && this.layout.strips.find((s) => this.airways.serves(s));
+        return strip ? this.layout.buildings[strip.building] : null;
     }
 
     /** Call after the layout updates. Refreshes spawn points and clears anything left stranded. */
@@ -94,7 +112,7 @@ export class Simulation {
         this.people.worldChanged();
         this.boats = this.boats.filter((b) => tiles[b.mover.tile] === M.Water);
         this.animals = this.animals.filter((a) => this.grazing(a.x, a.y));
-        this.planes = this.planes.filter((p) => !p.grounded || this.world.at(Math.floor(p.x), Math.floor(p.y)) === M.Runway);
+        this.airways.worldChanged();
     }
 
     /** Removes everything alive, for when a different map is loaded. */
@@ -105,7 +123,7 @@ export class Simulation {
         this.boats = [];
         this.animals = [];
         this.birds = [];
-        this.planes = [];
+        this.airways.reset();
         this.puffs = [];
         this.news = [];
         this.told.clear();
@@ -115,11 +133,14 @@ export class Simulation {
         this.time += dt;
         this.clock.advance(dt);
         this.updateWeather(dt);
+        const { wind } = this;
+        this.drift.x += wind.x * 2 * dt;
+        this.drift.y += wind.y * 2 * dt;
         this.people.update(dt);
         this.traffic.update(dt);
         this.updateBoats(dt);
         this.updateAnimals(dt);
-        this.updatePlanes(dt);
+        this.airways.update(dt);
         this.updateBirds(dt);
         this.updateSmoke(dt);
     }
@@ -265,17 +286,7 @@ export class Simulation {
         }
     }
 
-    // Planes, birds, smoke, weather
-
-    private updatePlanes(dt: number): void {
-        if (this.layout.strips.length > 0 && this.people.count >= 15 && this.every("planes", 14, dt)) {
-            const strip = pick(this.layout.strips)!;
-            const busy = this.planes.some((p) => p.strip.x === strip.x && p.strip.y === strip.y);
-            if (!busy && (this.clock.darkness < 1 || Math.random() < 0.3)) this.planes.push(new Plane(strip, Math.random() < 0.5));
-        }
-        for (const p of this.planes) p.update(dt);
-        this.planes = this.planes.filter((p) => !p.done);
-    }
+    // Birds, smoke, weather
 
     private updateBirds(dt: number): void {
         const { w, h } = this.world;
@@ -306,7 +317,7 @@ export class Simulation {
         if (Math.random() < Math.min(0.9, rate * dt)) {
             const s = pick(this.layout.chimneys)!;
             if (!this.people.uses(this.layout.buildingAt[s.cells[0]])) return;
-            this.addPuff({ x: s.x, y: s.y, vx: between(0.6, 1.4), vy: between(-2, -1.2), age: 0, life: between(2, 3.5), size: 1, dust: false });
+            this.addPuff({ x: s.x, y: s.y, vx: this.wind.x + between(-0.3, 0.3), vy: this.wind.y * 0.6 - between(1.2, 1.9), age: 0, life: between(2, 3.5), size: 1, dust: false });
         }
     }
 
