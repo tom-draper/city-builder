@@ -1,6 +1,6 @@
 # City Builder
 
-A browser-based pixel city builder. Draw your city one pixel at a time, in any colours you like, then watch the place come to life. There is no money and no way to lose.
+A browser-based pixel city builder. Draw your city one pixel at a time, in any colours you like, then watch the place slowly come to life.
 
 Hosted at: https://tom-draper.github.io/city-builder/
 
