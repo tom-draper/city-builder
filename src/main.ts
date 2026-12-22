@@ -119,6 +119,8 @@ function drawTexture(canvas: HTMLCanvasElement, colour: number): void {
 
 function chooseMaterial(id: number): void {
     chosen = id;
+    const group = groupOf.get(id);
+    if (group) openGroup(group);
     if (tool.mode === "stamp") setMode("brush");
     showInk();
     swatches.get(id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -202,13 +204,27 @@ function textureSwatch(id: number, label: string, title: string): HTMLButtonElem
     return button;
 }
 
+/** Which group of the paintbox each material is kept in. */
+const groupOf = new Map<number, string>();
+const groups = new Map<string, HTMLElement>();
 for (const group of PALETTE) {
     const div = document.createElement("div");
     div.setAttribute("role", "group");
     div.setAttribute("aria-label", group.label);
     div.append(...group.items.map((m) => textureSwatch(m.id, m.label, m.hint)));
     $("palette").append(div);
+    groups.set(group.label, div);
+    for (const m of group.items) groupOf.set(m.id, group.label);
 }
+
+const showGroup = segments<string>("groups", PALETTE.map((g) => [g.label, g.label]), openGroup);
+
+/** Shows one group of tiles at a time. The eraser stays in every group. */
+function openGroup(label: string): void {
+    for (const [l, div] of groups) div.hidden = l !== label;
+    showGroup(label);
+}
+openGroup(groupOf.get(chosen)!);
 $("palette").append(textureSwatch(ERASER, "Eraser", "Eraser (0)"));
 swatches.get(ERASER)!.classList.add("eraser");
 
@@ -302,7 +318,7 @@ function setMode(mode: Mode): void {
     tool.mode = mode;
     showMode(mode);
     const stamping = mode === "stamp";
-    for (const id of ["inks", "palette"]) $(id).hidden = stamping;
+    for (const id of ["inks", "groups", "palette"]) $(id).hidden = stamping;
     for (const id of ["stamping", "stamps"]) $(id).hidden = !stamping;
     showInk();
 }

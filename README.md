@@ -19,7 +19,7 @@ Every pixel is yours: nothing is tidied, joined up or decorated for you. A pixel
 - **Buildings:** roof, wall, window, door, chimney, barn. Touching building pixels make one building, and the more windows it has, the more people live there
 - **Details:** lamp, jetty, hedge, fence, and plain colour that does nothing at all
 
-Pick from the shades, mix any other colour, and turn on Speckle to vary each pixel slightly. The stamp tool copies any part of the map to place again, and has a few ready-made buildings to start from.
+The paintbox shows one group of materials at a time, with a tab for each. Pick from the shades, mix any other colour, and turn on Speckle to vary each pixel slightly. The stamp tool copies any part of the map to place again, and has a few ready-made buildings to start from.
 
 ## What happens
 
