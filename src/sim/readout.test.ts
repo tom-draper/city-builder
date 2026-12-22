@@ -42,3 +42,23 @@ it("has something to say about everything that moves", () => {
         if (b >= 0 && i % 7 === 0) expect(say(sim, (i % 320) + 0.5, ((i / 320) | 0) + 0.5)).toMatch(/^[A-Z]/);
     });
 });
+
+it("says what a wood, a meadow, a pond and a barn still need", () => {
+    const fill = (w: World, x: number, y: number, n: number, h: number, m: number) => {
+        for (let j = y; j < y + h; j++) for (let i = x; i < x + n; i++) w.set(i, j, cell(m, 0));
+    };
+    const sim = city((w) => {
+        fill(w, 16, 16, 8, 5, M.Tree);
+        fill(w, 160, 16, 24, 24, M.Tree);
+        fill(w, 16, 80, 16, 16, M.Grass);
+        fill(w, 18, 82, 5, 4, M.Flower);
+        fill(w, 80, 80, 8, 8, M.Water);
+        fill(w, 120, 80, 10, 10, M.Water);
+    });
+    sim.worldChanged();
+    expect(say(sim, 18.5, 18.5)).toBe("Trees. Songbirds want 120 pixels of them together, and there are 40");
+    expect(say(sim, 170.5, 20.5)).toBe("Wood. Deer want 150 pixels of quiet grass beside it, and there are 0");
+    expect(say(sim, 19.5, 83.5)).toBe("Flowers. Rabbits want 40 pixels of flowers, and there are 20");
+    expect(say(sim, 82.5, 82.5)).toBe("Pond. Ducks want 80 pixels of water, and there are 64");
+    expect(say(sim, 122.5, 82.5)).toBe("Pond. Ducks want grass or plants most of the way round");
+});
