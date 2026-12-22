@@ -19,7 +19,7 @@ export type Cat = {
 
 /** People before anybody gets a dog, walks somewhere pretty before they want one, and people to each dog. */
 export const DOG_TOWN = 25;
-const WALKS = 3;
+export const WALKS = 3;
 const PER_DOG = 12;
 /** Greenery round the front door that makes a garden, and how near it has to be. */
 export const GARDEN = 12;
@@ -107,8 +107,16 @@ export class Pets {
         return r.dog && r.errand === "stroll";
     }
 
+    /** What stands between somebody out for a walk and a dog, for the readout. */
+    wish(r: Resident): string {
+        if (r.child || r.dog) return "";
+        if (this.sim.people.count < DOG_TOWN) return `. Would like a dog once ${DOG_TOWN} people live here`;
+        if (r.walks < WALKS) return `. ${WALKS - r.walks} more ${WALKS - r.walks === 1 ? "walk" : "walks"} like this and they may want a dog`;
+        return this.dogs < this.kennel ? ". Looking for a dog" : ". Would like a dog when the town grows";
+    }
+
     /** How many dogs a town this size keeps. */
-    private get kennel(): number {
+    get kennel(): number {
         const { count } = this.sim.people;
         return count < DOG_TOWN ? 0 : Math.floor(count / PER_DOG);
     }

@@ -62,3 +62,38 @@ it("says what a wood, a meadow, a pond and a barn still need", () => {
     expect(say(sim, 82.5, 82.5)).toBe("Pond. Ducks want 80 pixels of water, and there are 64");
     expect(say(sim, 122.5, 82.5)).toBe("Pond. Ducks want grass or plants most of the way round");
 });
+
+it("says what would bring a cat or a dog, and who has one", () => {
+    const sim = city((w) => w.load(generateTown(320, 200)));
+    sim.people.populate(20);
+    const { layout, people, pets, world } = sim;
+    const k = layout.buildings.findIndex((b, i) => b.kind === "home" && people.living[i] > 0);
+    const b = layout.buildings[k];
+    const cell0 = layout.buildingAt.indexOf(k);
+    const tag = () => say(sim, (cell0 % 320) + 0.5, ((cell0 / 320) | 0) + 0.5);
+    const door = b.doors[0];
+    const plant = (m: number) => {
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+            const [x, y] = [(door % 320) + dx, ((door / 320) | 0) + dy];
+            if ([M.Grass, M.Flower, M.Tree, M.Hedge].includes(world.at(x, y) as never)) world.set(x, y, cell(m, 0));
+        }
+        layout.update();
+        sim.worldChanged();
+    };
+    pets.cats = [];
+    plant(M.Grass);
+    expect(tag()).toMatch(/A cat wants 12 pixels of flowers, trees or hedge by the door, and there are 0$/);
+    plant(M.Flower);
+    expect(tag()).toMatch(/Dogs come once 25 people live in town$/);
+
+    const owner = people.residents.find((r) => r.home === b.key && !r.child)!;
+    expect(pets.wish(owner)).toBe(". Would like a dog once 25 people live here");
+    people.populate(100);
+    const walker = people.residents.find((r) => !r.child && !r.dog)!;
+    walker.walks = 2;
+    expect(pets.wish(walker)).toBe(". 1 more walk like this and they may want a dog");
+    walker.walks = 3;
+    expect(pets.wish(walker)).toBe(". Looking for a dog");
+    people.residents.find((r) => r.home === b.key && !r.child)!.dog = true;
+    expect(tag()).toMatch(/, with a dog$/);
+});

@@ -695,7 +695,7 @@ export class People {
     describe(p: Walker): string {
         if (this.tickets.some((t) => t.who === p.who && !t.bus) && p.mover.done) return "Waiting for the bus";
         if (this.sim.pets.walked(p.who)) return "Walking the dog";
-        if (p.mover.done && p.who.errand === "stroll") return "Enjoying the view";
-        return GOING[p.who.errand];
+        const doing = p.mover.done && p.who.errand === "stroll" ? "Enjoying the view" : GOING[p.who.errand];
+        return p.who.errand === "stroll" ? doing + this.sim.pets.wish(p.who) : doing;
     }
 }

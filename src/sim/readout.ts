@@ -1,6 +1,7 @@
 import { M } from "../world/materials";
 import type { Building, Strip } from "../world/layout";
 import { type Animal, type Bird, DUCKS, PASTURE, SONGBIRDS } from "./wildlife";
+import { DOG_TOWN, GARDEN } from "./pets";
 import { DEER, FOX, meadowReady, RABBITS, type WildKind, woodReady } from "./wilds";
 import { BOATS, FERRY_TOWN, FISHING_TOWN, SHIP_TOWN, type Boat } from "./boats";
 import { AIRFIELD_TOWN, AIRPORT_TOWN, PILOT_TOWN, PLANES, type Plane } from "./planes";
@@ -135,10 +136,24 @@ function buildingText(sim: Simulation, k: number): string {
     }
     if (b.people > 0 && b.jobs === 0) {
         if (lives === 0) return count < limit ? `${name}. Empty, but someone will move in soon` : `${name}. Empty until there is more work or a road out of town`;
-        return `${name}. ${people(lives)} ${live(lives)} here, ${home === 0 ? "all out" : home >= lives ? "all in" : `${home} in now`}`;
+        return `${name}. ${people(lives)} ${live(lives)} here, ${home === 0 ? "all out" : home >= lives ? "all in" : `${home} in now`}${petText(sim, b)}`;
     }
     if (works === 0) return `${name}. Room for ${b.jobs} to work, but nobody does yet`;
     return `${name}. ${works} of ${b.jobs} jobs filled${home > 0 ? `, ${home} inside` : ""}`;
+}
+
+/** The pets in a house, or the first thing that would bring one. */
+function petText(sim: Simulation, b: Building): string {
+    const { pets, people } = sim;
+    const cat = pets.cats.some((c) => c.home === b.key);
+    const family = people.residents.filter((r) => r.home === b.key);
+    const dogs = family.filter((r) => r.dog).length;
+    const own = [cat && "a cat", dogs > 0 && (dogs === 1 ? "a dog" : `${dogs} dogs`)].filter(Boolean).join(" and ");
+    if (own) return `, with ${own}`;
+    const garden = pets.garden(b);
+    if (b.kind === "home" && garden < GARDEN) return `. A cat wants ${GARDEN} pixels of flowers, trees or hedge by the door, and there are ${garden}`;
+    if (people.count < DOG_TOWN) return `. Dogs come once ${DOG_TOWN} people live in town`;
+    return family.some((r) => !r.child && r.walks > 0) ? "" : ". Somewhere pretty to walk nearby might bring a dog";
 }
 
 function stripText(sim: Simulation, strip: Strip | undefined): string {
