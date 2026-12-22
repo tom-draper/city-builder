@@ -23,13 +23,18 @@ The paintbox shows one group of materials at a time, with a tab for each. Pick f
 
 ## What happens
 
-- Cars keep to their lane on roads of any shape, and people walk the paths and use the crossings
-- Windows light up after dark, and lamps glow in the colour you drew them
-- Chimneys smoke, most of all in winter
-- Boats set off from the water beside a jetty
-- Planes land on any straight runway at least 30 pixels long
-- Sheep and cows graze on grass near a barn
+Everything starts with people, and they have to be earned. A runway or a jetty with nobody living nearby stays empty.
+
+- **People** move in a household at a time when there are homes with doors. A small village gets by on its own, but a bigger one needs jobs and a road to the edge of the map. Each person has a home, and most have work to go to, by day or by night
+- **Buildings** are recognised by how you draw them: houses, flats, shops, offices, factories, halls and barns. A building beside a runway becomes its terminal
+- **Roads** carry the cars of people who live there, with visitors and deliveries once the town has a reason for them. A bus starts at 70 people
+- **Runways** need a straight strip 30 pixels or longer. A bare one gets a light aircraft at 15 people. With a terminal, visitors fly in at 45. A longer runway with a big, staffed terminal brings airliners at 100
+- **Jetties** get rowing boats and sails first, fishing boats at 40 people, and a ferry between two jetties at 90. Ships pass through large, deep water at 150
+- **Barns** with somebody working in them keep sheep, cows or horses, which stay inside a fenced paddock if the barn opens on to one
+- Windows light up when somebody is in, lamps glow in the colour you drew them, and chimneys smoke most in winter
 - Plants turn in autumn and catch the snow in winter. In spring and summer they show exactly the colours you drew
+
+Rest the pointer on anything to see what it is and what it needs. The panel at the top says what would help the town grow, and what comes next.
 
 Your city is kept in the browser as you build. The menu can also save it to a file, open one, or export a picture of the whole map.
 
