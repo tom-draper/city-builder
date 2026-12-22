@@ -395,16 +395,24 @@ button:disabled {
     color: var(--ink);
 }
 
-/* Tabs that sit on top of the tiles they open, like folder tabs. */
-.groups {
+/* The tile groups sit beside the tiles they open, so they cost no extra row. */
+.shelf {
     display: flex;
-    margin-bottom: -6px;
+    gap: 6px;
+    min-width: 0;
+}
+
+.groups {
+    flex: none;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px;
 }
 
 .groups button {
-    min-height: 30px;
-    padding: 0 9px;
+    padding: 0 8px;
     font-size: 19px;
+    text-align: left;
 }
 
 .groups button:hover {
@@ -421,6 +429,8 @@ button:disabled {
 
 .palette {
     display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
     gap: 14px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -497,7 +507,7 @@ button:disabled {
     visibility: visible;
 }
 
-@media (max-width: 1420px) {
+@media (max-width: 900px) {
     .box {
         flex-direction: column-reverse;
         gap: 6px;
