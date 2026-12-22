@@ -81,7 +81,7 @@ let saveTimer = 0;
 let storageWorks = true;
 
 function snapshot(): string {
-    return serialise(world.w, world.h, world.cells, sim.clock.hour, sim.clock.year, sim.people.count);
+    return serialise(world.w, world.h, world.cells, sim.clock.hour, sim.clock.year, sim.people.count, sim.wild);
 }
 
 function saveNow(): void {
@@ -459,12 +459,16 @@ function showHistory(): void {
 }
 
 /** Who lived in each city that a new map replaced, so undo brings them back too. */
-let known: { cells: Uint32Array; people: number }[] = [];
+let known: { cells: Uint32Array; people: number; wild: Record<string, number> }[] = [];
 
 function bringBack(): void {
     refresh();
     const city = known.find((k) => k.cells.every((c, i) => c === world.cells[i]));
-    if (city) sim.people.populate(city.people);
+    if (city) {
+        sim.reset();
+        sim.people.populate(city.people);
+        sim.warmUp(city.wild);
+    }
     showHistory();
 }
 
@@ -483,15 +487,15 @@ $("redo").addEventListener("click", redo);
 
 const isBlank = () => world.cells.every((c) => c === EMPTY);
 
-function replaceMap(next: Uint32Array, message: string, people = Infinity): void {
-    const before = { cells: world.cells.slice(), people: sim.people.count };
+function replaceMap(next: Uint32Array, message: string, people = Infinity, wild?: Record<string, number>): void {
+    const before = { cells: world.cells.slice(), people: sim.people.count, wild: sim.wild };
     const undoable = !isBlank();
     history.replace(next);
     refresh();
     sim.reset();
     sim.people.populate(people);
-    sim.warmUp();
-    known = [before, { cells: next, people: sim.people.count }];
+    sim.warmUp(wild);
+    known = [before, { cells: next, people: sim.people.count, wild: sim.wild }];
     showPopulation();
     showHistory();
     $("menu").hidePopover();
@@ -567,7 +571,7 @@ file.addEventListener("change", async () => {
         toast("That file is not a saved city. Choose a file made with Save to a file.");
         return;
     }
-    replaceMap(data.cells, "City opened.", data.people);
+    replaceMap(data.cells, "City opened.", data.people, data.wild);
     sim.clock.hour = data.hour;
     sim.clock.year = data.year;
 });
@@ -693,7 +697,7 @@ showSeason(sim.clock.season);
 showPopulation();
 showTemplates();
 showHistory();
-sim.warmUp();
+sim.warmUp(restored?.wild);
 resize();
 camera.zoomTo(Math.max(3, Math.round(Math.max(view.width / 300, view.height / 190))));
 

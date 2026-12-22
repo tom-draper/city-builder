@@ -97,8 +97,8 @@ describe("save", () => {
         const world = new World(12, 5);
         box(world, 2, 1, 6, 2, cell(M.Tree, 0x123456));
         world.set(0, 0, cell(M.Paint, 0));
-        const loaded = parseSave(serialise(12, 5, world.cells, 14, 2.5, 30), 12, 5);
-        expect(loaded).toEqual({ cells: world.cells, hour: 14, year: 2.5, people: 30 });
+        const loaded = parseSave(serialise(12, 5, world.cells, 14, 2.5, 30, { deer: 3 }), 12, 5);
+        expect(loaded).toEqual({ cells: world.cells, hour: 14, year: 2.5, people: 30, wild: { deer: 3 } });
     });
 
     it("rejects damaged data", () => {
