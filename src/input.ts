@@ -42,6 +42,11 @@ export class MapInput {
         el.addEventListener("contextmenu", (e) => e.preventDefault());
     }
 
+    /** True in the middle of a brush stroke. */
+    get painting(): boolean {
+        return this.drag?.kind === "paint";
+    }
+
     get preview(): Preview | null {
         const { ink, stamp, mode } = this.tool;
         if (this.drag?.kind === "box") {
