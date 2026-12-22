@@ -1,6 +1,8 @@
 import { type Cell, EMPTY, materialOf } from "./cell";
 import { OFF_MAP } from "./materials";
 
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+
 export const WORLD_W = 320;
 export const WORLD_H = 200;
 
@@ -10,6 +12,8 @@ export class World {
     readonly tiles: Uint8Array;
     /** Bumped on every change, so derived data knows when it is stale. */
     revision = 0;
+    /** The box around every cell changed since `takeChanged`, or null if none were. */
+    private changed: Box | null = null;
 
     constructor(readonly w = WORLD_W, readonly h = WORLD_H) {
         this.cells = new Uint32Array(w * h);
@@ -30,6 +34,28 @@ export class World {
         this.cells[i] = c;
         this.tiles[i] = materialOf(c);
         this.revision++;
+        const x = i % this.w;
+        const y = (i - x) / this.w;
+        const b = this.changed;
+        if (!b) this.changed = { x0: x, y0: y, x1: x, y1: y };
+        else {
+            if (x < b.x0) b.x0 = x;
+            if (x > b.x1) b.x1 = x;
+            if (y < b.y0) b.y0 = y;
+            if (y > b.y1) b.y1 = y;
+        }
+    }
+
+    /** Hands over the box of changed cells, inclusive, and starts a new one. */
+    takeChanged(): Box | null {
+        const b = this.changed;
+        this.changed = null;
+        return b;
+    }
+
+    private changedAll(): void {
+        this.revision++;
+        this.changed = { x0: 0, y0: 0, x1: this.w - 1, y1: this.h - 1 };
     }
 
     set(x: number, y: number, c: Cell): void {
@@ -39,13 +65,13 @@ export class World {
     load(cells: ArrayLike<Cell>): void {
         this.cells.set(cells);
         for (let i = 0; i < this.cells.length; i++) this.tiles[i] = materialOf(this.cells[i]);
-        this.revision++;
+        this.changedAll();
     }
 
     clear(): void {
         this.cells.fill(EMPTY);
         this.tiles.fill(0);
-        this.revision++;
+        this.changedAll();
     }
 
     neighbourIs(x: number, y: number, material: number): boolean {
