@@ -1,26 +1,25 @@
-import { isRoad, type Layout } from "../world/layout";
+import type { Building, Layout } from "../world/layout";
 import { M } from "../world/materials";
 import { between, pick } from "../world/random";
 import type { World } from "../world/world";
 import { Clock } from "./clock";
 import { Mover } from "./mover";
 import { PathFinder, type StepCost } from "./path";
+import { People, type Resident, type Walker } from "./people";
 import { Plane } from "./planes";
+import { Traffic, type Vehicle } from "./traffic";
 
-export type Car = { mover: Mover; colour: number; van: boolean; speed: number; waited: number };
-export type Walker = { mover: Mover; shirt: number; skin: number; speed: number; linger: number; home: number; out: boolean };
 export type Boat = { mover: Mover; home: number; wait: number; heading: boolean };
 export type Animal = { x: number; y: number; tx: number; ty: number; sheep: boolean; wait: number; left: boolean };
 export type Bird = { x: number; y: number; vx: number; vy: number; phase: number };
 export type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; dust: boolean };
 
-const CAR_SPEED = 11;
-const MAX = { cars: 110, walkers: 140, boats: 24, animals: 80, birds: 40, puffs: 260 };
+const MAX = { boats: 24, animals: 80, birds: 40, puffs: 260 };
 
 export class Simulation {
     readonly clock = new Clock();
-    cars: Car[] = [];
-    walkers: Walker[] = [];
+    readonly people: People;
+    readonly traffic: Traffic;
     boats: Boat[] = [];
     animals: Animal[] = [];
     birds: Bird[] = [];
@@ -30,28 +29,59 @@ export class Simulation {
     time = 0;
     /** Rain or snow strength, 0 to 1. */
     weather = 0;
+    /** Announcements nobody has read yet. */
+    news: string[] = [];
+    private readonly told = new Set<string>();
     private raining = false;
     private weatherTimer = 70;
     private timers: Record<string, number> = {};
-    private paths: PathFinder;
-    private doors: number[] = [];
-    private stops: number[] = [];
+    readonly paths: PathFinder;
     private boatStarts: number[] = [];
     private deepWater: number[] = [];
     private pasture: number[] = [];
-    private readonly occupied = new Map<number, Car>();
-    private readonly crossingNow = new Set<number>();
 
-    constructor(private world: World, private layout: Layout) {
+    constructor(readonly world: World, readonly layout: Layout) {
+        this.people = new People(this);
+        this.traffic = new Traffic(this);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
+    }
+
+    get cars(): Vehicle[] {
+        return this.traffic.cars;
+    }
+
+    get walkers(): Walker[] {
+        return this.people.walkers;
+    }
+
+    // Things people do that other parts of the city look after.
+
+    /** Where to go to take a boat out, if there is one to spare. */
+    boatFor(_who: Resident): number | null {
+        return null;
+    }
+
+    castOff(_who: Resident): boolean {
+        return false;
+    }
+
+    planeFor(_who: Resident): number | null {
+        return null;
+    }
+
+    takeOff(_who: Resident): boolean {
+        return false;
+    }
+
+    /** The airport flights are leaving from, if any are. */
+    departures(): Building | null {
+        return null;
     }
 
     /** Call after the layout updates. Refreshes spawn points and clears anything left stranded. */
     worldChanged(): void {
         const { tiles } = this.world;
-        this.doors = this.layout.buildings.flatMap((b) => b.doors);
-        this.stops = [...this.layout.gateways, ...this.doors.map((d) => this.layout.roadside[d]).filter((r) => r >= 0)];
         this.boatStarts = this.layout.jetties.flatMap((j) => j.moorings);
         this.deepWater = [];
         this.pasture = [];
@@ -60,8 +90,8 @@ export class Simulation {
             if (this.layout.pasture[i]) this.pasture.push(i);
         }
 
-        this.cars = this.cars.filter((c) => isRoad(tiles[c.mover.tile]));
-        this.walkers = this.walkers.filter((p) => this.walkable(p.mover.tile));
+        this.traffic.worldChanged();
+        this.people.worldChanged();
         this.boats = this.boats.filter((b) => tiles[b.mover.tile] === M.Water);
         this.animals = this.animals.filter((a) => this.grazing(a.x, a.y));
         this.planes = this.planes.filter((p) => !p.grounded || this.world.at(Math.floor(p.x), Math.floor(p.y)) === M.Runway);
@@ -69,21 +99,24 @@ export class Simulation {
 
     /** Removes everything alive, for when a different map is loaded. */
     reset(): void {
-        this.cars = [];
-        this.walkers = [];
+        this.people.reset();
+        this.traffic.reset();
+        this.traffic.worldChanged();
         this.boats = [];
         this.animals = [];
         this.birds = [];
         this.planes = [];
         this.puffs = [];
+        this.news = [];
+        this.told.clear();
     }
 
     update(dt: number): void {
         this.time += dt;
         this.clock.advance(dt);
         this.updateWeather(dt);
-        this.updateCars(dt);
-        this.updateWalkers(dt);
+        this.people.update(dt);
+        this.traffic.update(dt);
         this.updateBoats(dt);
         this.updateAnimals(dt);
         this.updatePlanes(dt);
@@ -111,8 +144,15 @@ export class Simulation {
         if (this.puffs.length < MAX.puffs) this.puffs.push(p);
     }
 
+    /** Tells the player about something the first time it happens. */
+    announce(text: string): void {
+        if (this.told.has(text)) return;
+        this.told.add(text);
+        this.news.push(text);
+    }
+
     /** True once every `seconds`, tracked per name. */
-    private every(name: string, seconds: number, dt: number): boolean {
+    every(name: string, seconds: number, dt: number): boolean {
         const left = (this.timers[name] ?? seconds * Math.random()) - dt;
         this.timers[name] = left > 0 ? left : seconds;
         return left <= 0;
@@ -122,10 +162,10 @@ export class Simulation {
         return this.world.inside(x, y) && this.layout.pasture[Math.floor(y) * this.world.w + Math.floor(x)] > 0;
     }
 
-    private far(a: number, b: number): number {
+    readonly far = (a: number, b: number): number => {
         const w = this.world.w;
         return Math.abs((a % w) - (b % w)) + Math.abs(((a / w) | 0) - ((b / w) | 0));
-    }
+    };
 
     /** Runs ahead a little so a city that has just been opened is already busy. */
     warmUp(): void {
@@ -136,162 +176,7 @@ export class Simulation {
             this.clock.hour = hour;
         }
         this.clock.year = year;
-    }
-
-    // Cars
-
-    /** The oncoming side of the road costs more, which keeps traffic on the left at any width. */
-    private readonly driveCost: StepCost = (to, _from, dx, dy) => {
-        if (!isRoad(this.world.tiles[to])) return Infinity;
-        const { runs } = this.layout;
-        const [left, right] = dx > 0 ? [3, 1] : dx < 0 ? [1, 3] : dy > 0 ? [0, 2] : [2, 0];
-        const l = runs[left][to];
-        const r = runs[right][to];
-        return l < r ? 1 : l === r ? 1.7 : 3.4;
-    };
-
-    private updateCars(dt: number): void {
-        const { stops } = this;
-        const wanted = Math.min(MAX.cars, stops.length * 0.55) * this.clock.activity;
-        if (this.cars.length < wanted && this.every("cars", 0.25, dt)) {
-            const start = pick(stops)!;
-            const goal = pick(stops)!;
-            if (this.far(start, goal) > 24 && !this.occupied.has(start)) {
-                const path = this.paths.find(start, goal, this.driveCost);
-                if (path) {
-                    this.cars.push({
-                        mover: new Mover(path, this.world.w),
-                        colour: Math.floor(Math.random() * 8),
-                        van: Math.random() < 0.18,
-                        speed: 0,
-                        waited: 0,
-                    });
-                }
-            }
-        }
-
-        this.occupied.clear();
-        for (const car of this.cars) {
-            const m = car.mover;
-            this.occupied.set(m.tile, car);
-            if (m.step > 0) this.occupied.set(m.path[m.step - 1], car);
-        }
-        for (const car of this.cars) {
-            const m = car.mover;
-            const next = m.next;
-            if (next === undefined) continue;
-            if (!isRoad(this.world.tiles[next])) {
-                const detour = this.paths.find(m.tile, m.path[m.path.length - 1], this.driveCost);
-                if (detour) m.follow(detour);
-                else m.follow([m.tile]);
-                continue;
-            }
-            const after = m.path[m.step + 2];
-            const taken = (i: number) => (this.occupied.get(i) ?? car) !== car;
-            const pedestrian = this.layout.isCrossing(next) && !this.layout.isCrossing(m.tile) && this.crossingAhead(m);
-            // After a long wait cars squeeze past, so junctions can never lock up.
-            const blocked = (taken(next) || (after !== undefined && taken(after)) || pedestrian) && car.waited < 2.5;
-            if (blocked && m.t < 0.15) {
-                car.waited += dt;
-                car.speed = 0;
-                continue;
-            }
-            const turning = after !== undefined && after - next !== next - m.tile;
-            const target = turning ? CAR_SPEED * 0.6 : CAR_SPEED;
-            car.speed += (target - car.speed) * Math.min(1, dt * 4);
-            m.advance(car.speed * dt);
-            if (m.t > 0.5 && m.next !== undefined) {
-                this.occupied.set(m.next, car);
-                car.waited = 0;
-            }
-        }
-        this.cars = this.cars.filter((c) => !c.mover.done);
-    }
-
-    /** Whether anyone is on the stretch of crossing a car is about to drive over. */
-    private crossingAhead(m: Mover): boolean {
-        for (let k = m.step + 1; k < m.path.length && this.layout.isCrossing(m.path[k]); k++) {
-            if (this.crossingNow.has(m.path[k])) return true;
-        }
-        return false;
-    }
-
-    // Walkers
-
-    private walkable(i: number): boolean {
-        const t = this.world.tiles[i];
-        return t === M.Path || t === M.Crossing || t === M.Door || (t <= M.Soil && t !== M.Tree && t !== M.Water);
-    }
-
-    private readonly walkCost: StepCost = (to) => {
-        if (!this.walkable(to)) return Infinity;
-        const t = this.world.tiles[to];
-        return t === M.Flower ? 5 : t <= M.Soil ? 2.6 : 1;
-    };
-
-    private updateWalkers(dt: number): void {
-        const { clock, doors } = this;
-        const mood = clock.activity * (1 - this.weather * 0.7) * (clock.season === 3 ? 0.6 : 1);
-        const wanted = Math.min(MAX.walkers, doors.length * 0.45) * mood;
-        if (this.walkers.length < wanted && this.every("walkers", 0.2, dt)) {
-            const start = pick(doors)!;
-            const outing = Math.random() < 0.4;
-            const goal = outing ? this.strollTarget(start) : pick(doors);
-            const gap = goal === undefined ? 0 : this.far(start, goal);
-            if (goal !== undefined && gap > 8 && gap < 130) {
-                const path = this.paths.find(start, goal, this.walkCost, 6000);
-                if (path) {
-                    this.walkers.push({
-                        mover: new Mover(path, this.world.w),
-                        shirt: Math.floor(Math.random() * 8),
-                        skin: Math.floor(Math.random() * 4),
-                        speed: between(2, 3),
-                        linger: outing ? between(8, 30) : 0,
-                        home: start,
-                        out: outing,
-                    });
-                }
-            }
-        }
-
-        this.crossingNow.clear();
-        for (const p of this.walkers) {
-            const m = p.mover;
-            if (m.done) {
-                p.linger -= dt;
-                if (p.linger <= 0 && p.out) {
-                    p.out = false;
-                    const back = this.paths.find(m.tile, p.home, this.walkCost, 9000);
-                    if (back) m.follow(back);
-                }
-                continue;
-            }
-            if (!this.walkable(m.next!)) {
-                m.follow([m.tile]);
-                continue;
-            }
-            const onRoad = this.layout.isCrossing(m.tile) || this.layout.isCrossing(m.next!);
-            m.advance(p.speed * (onRoad ? 1.8 : 1) * dt);
-            if (onRoad) {
-                this.crossingNow.add(m.tile);
-                if (m.next !== undefined) this.crossingNow.add(m.next);
-            }
-        }
-        this.walkers = this.walkers.filter((p) => !p.mover.done || p.linger > 0 || p.out);
-    }
-
-    /** Somewhere pleasant nearby: a beach, or grass next to trees, water or a path. */
-    private strollTarget(from: number): number | undefined {
-        const { w } = this.world;
-        for (let tries = 0; tries < 14; tries++) {
-            const x = (from % w) + Math.round(between(-40, 40));
-            const y = ((from / w) | 0) + Math.round(between(-40, 40));
-            const t = this.world.at(x, y);
-            if (t === M.Sand && this.clock.season !== 3) return y * w + x;
-            if (t !== M.Grass) continue;
-            for (const nice of [M.Path, M.Water, M.Tree]) if (this.world.neighbourIs(x, y, nice)) return y * w + x;
-        }
-        return undefined;
+        this.news = [];
     }
 
     // Boats
@@ -303,7 +188,7 @@ export class Simulation {
 
     private updateBoats(dt: number): void {
         const day = this.clock.hour > 5 && this.clock.hour < 19;
-        const wanted = Math.min(MAX.boats, Math.ceil(this.boatStarts.length / 12));
+        const wanted = Math.min(MAX.boats, Math.ceil(this.boatStarts.length / 12), Math.floor(this.people.count / 10));
         if (day && this.boatStarts.length > 0 && this.boats.length < wanted && this.every("boats", 3, dt)) {
             const start = pick(this.boatStarts)!;
             const path = this.voyage(start);
@@ -336,7 +221,7 @@ export class Simulation {
     // Animals
 
     private updateAnimals(dt: number): void {
-        const wanted = Math.min(MAX.animals, Math.ceil(this.pasture.length / 45));
+        const wanted = this.people.farmed ? Math.min(MAX.animals, Math.ceil(this.pasture.length / 45)) : 0;
         if (this.animals.length < wanted && this.every("animals", 1.5, dt)) {
             const i = pick(this.pasture)!;
             const x = (i % this.world.w) + 0.5;
@@ -383,7 +268,7 @@ export class Simulation {
     // Planes, birds, smoke, weather
 
     private updatePlanes(dt: number): void {
-        if (this.layout.strips.length > 0 && this.every("planes", 14, dt)) {
+        if (this.layout.strips.length > 0 && this.people.count >= 15 && this.every("planes", 14, dt)) {
             const strip = pick(this.layout.strips)!;
             const busy = this.planes.some((p) => p.strip.x === strip.x && p.strip.y === strip.y);
             if (!busy && (this.clock.darkness < 1 || Math.random() < 0.3)) this.planes.push(new Plane(strip, Math.random() < 0.5));
@@ -420,6 +305,7 @@ export class Simulation {
         const rate = this.layout.chimneys.length * 0.22 * cold * evening;
         if (Math.random() < Math.min(0.9, rate * dt)) {
             const s = pick(this.layout.chimneys)!;
+            if (!this.people.uses(this.layout.buildingAt[s.cells[0]])) return;
             this.addPuff({ x: s.x, y: s.y, vx: between(0.6, 1.4), vy: between(-2, -1.2), age: 0, life: between(2, 3.5), size: 1, dust: false });
         }
     }
