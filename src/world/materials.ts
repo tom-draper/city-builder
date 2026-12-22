@@ -39,10 +39,10 @@ export const PALETTE: { label: string; items: Material[] }[] = [
     {
         label: "Land",
         items: [
-            { id: M.Grass, label: "Grass", hint: "People stroll here, animals graze", shades: ["#7cc04b", "#6bb03f", "#8fce5c", "#5b9c38", "#a5d96a", "#4d8a35", "#b7c95a"] },
-            { id: M.Tree, label: "Tree", hint: "Changes with the seasons", shades: ["#2f7d3b", "#3f9447", "#23632f", "#57a94f", "#1b4d2a", "#6d8f2f", "#e79bb8", "#7a5232"] },
-            { id: M.Flower, label: "Flowers", hint: "Gone in winter", shades: ["#f2c230", "#e8505b", "#f59ac0", "#a06cd5", "#ffffff", "#f08a2c", "#d9b84a", "#9fc13d"] },
-            { id: M.Water, label: "Water", hint: "Boats sail on it once somebody nearby owns one", shades: ["#3d9be0", "#2f86cf", "#5cb3ec", "#2470b5", "#86cdf2", "#1c5a99", "#3fb8b0"] },
+            { id: M.Grass, label: "Grass", hint: "People stroll here, animals graze, rabbits like it with flowers", shades: ["#7cc04b", "#6bb03f", "#8fce5c", "#5b9c38", "#a5d96a", "#4d8a35", "#b7c95a"] },
+            { id: M.Tree, label: "Tree", hint: "A wood brings songbirds, a big quiet one brings deer", shades: ["#2f7d3b", "#3f9447", "#23632f", "#57a94f", "#1b4d2a", "#6d8f2f", "#e79bb8", "#7a5232"] },
+            { id: M.Flower, label: "Flowers", hint: "Good for rabbits, gardens and walks, gone in winter", shades: ["#f2c230", "#e8505b", "#f59ac0", "#a06cd5", "#ffffff", "#f08a2c", "#d9b84a", "#9fc13d"] },
+            { id: M.Water, label: "Water", hint: "Boats sail on big water, ducks like a pond with plants round it", shades: ["#3d9be0", "#2f86cf", "#5cb3ec", "#2470b5", "#86cdf2", "#1c5a99", "#3fb8b0"] },
             { id: M.Sand, label: "Sand", hint: "People walk here on nice days", shades: ["#f1dc9c", "#e5cb84", "#f8e9b9", "#d6b76d", "#c9a65e"] },
             { id: M.Soil, label: "Soil", hint: "Bare earth, rock or rubble", shades: ["#9a6b41", "#7f5533", "#b5875a", "#5f4028", "#8d8d86", "#70716c", "#aeaea6"] },
         ],
@@ -64,7 +64,7 @@ export const PALETTE: { label: string; items: Material[] }[] = [
             { id: M.Window, label: "Window", hint: "Lights up at night", shades: ["#7fc4dd", "#5ba3c4", "#a9dcea", "#3f7f9f", "#2c4a63", "#f6d77a"] },
             { id: M.Door, label: "Door", hint: "Someone moves in once a building has one", shades: ["#6b3f28", "#2f6f9f", "#b0372f", "#2f7d4b", "#f2c230", "#2c2c34", "#ffffff"] },
             { id: M.Chimney, label: "Chimney", hint: "Smokes, most of all in winter", shades: ["#7a4434", "#5a3228", "#9a9a9a", "#3f3f46"] },
-            { id: M.Barn, label: "Barn", hint: "Someone who works here keeps sheep, cows or horses on the grass", shades: ["#a8352c", "#8c2a24", "#c74b3b", "#f4f1e4", "#7b5a3c", "#5a4230"] },
+            { id: M.Barn, label: "Barn", hint: "Someone who works here keeps animals, and better land brings better ones", shades: ["#a8352c", "#8c2a24", "#c74b3b", "#f4f1e4", "#7b5a3c", "#5a4230"] },
         ],
     },
     {

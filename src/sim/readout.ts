@@ -1,6 +1,7 @@
 import { M } from "../world/materials";
 import type { Building, Strip } from "../world/layout";
-import type { Animal, Bird } from "./wildlife";
+import { type Animal, type Bird, DUCKS, PASTURE, SONGBIRDS } from "./wildlife";
+import { DEER, FOX, meadowReady, RABBITS, type WildKind, woodReady } from "./wilds";
 import { BOATS, FERRY_TOWN, FISHING_TOWN, SHIP_TOWN, type Boat } from "./boats";
 import { AIRFIELD_TOWN, AIRPORT_TOWN, PILOT_TOWN, PLANES, type Plane } from "./planes";
 import type { Simulation } from "./simulation";
@@ -12,6 +13,8 @@ const NAMES: Record<Building["kind"], string> = {
 const ANIMALS: Record<Animal["kind"], string> = { sheep: "sheep", cow: "cows", horse: "horses" };
 const YOUNG: Record<Animal["kind"], string> = { sheep: "Lamb", cow: "Calf", horse: "Foal" };
 const BIRDS: Record<Bird["kind"], string> = { songbird: "Songbird", gull: "Gull", goose: "Goose", duck: "Duck" };
+
+const WILD: Record<WildKind, [string, string]> = { rabbit: ["Rabbit", "Young rabbit"], deer: ["Deer", "Fawn"], fox: ["Fox", "Fox cub"] };
 
 const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 const work = (n: number) => (n === 1 ? "works" : "work");
@@ -41,7 +44,11 @@ export function describe(sim: Simulation, x: number, y: number): string | null {
         }
     }
     const animal = near(sim.animals.filter((a) => !a.indoors), () => 2);
-    if (animal) return animal.young > 0 ? YOUNG[animal.kind] : { sheep: "Sheep", cow: "Cow", horse: "Horse" }[animal.kind];
+    if (animal) return `${animal.young > 0 ? YOUNG[animal.kind] : { sheep: "Sheep", cow: "Cow", horse: "Horse" }[animal.kind]}${animal.lying ? ". Lying down, so rain is on the way" : ""}`;
+    const wild = near(sim.wilds.animals.filter((a) => !a.indoors), () => 2);
+    if (wild) return `${WILD[wild.kind][wild.young > 0 ? 1 : 0]}${wild.fright > 0 ? ". Something scared it" : ""}`;
+    const cat = near(sim.pets.cats.filter((c) => !c.indoors), () => 1.5);
+    if (cat) return "Cat. Lives in a house nearby";
     const bird = near(sim.birds.filter((b) => b.height < 1), () => 1.5);
     if (bird) return BIRDS[bird.kind];
 
@@ -58,7 +65,61 @@ export function describe(sim: Simulation, x: number, y: number): string | null {
         });
         return stripText(sim, strip);
     }
-    return here === M.Jetty ? jettyText(sim) : null;
+    if (here === M.Jetty) return jettyText(sim);
+    if (here === M.Tree) return woodText(sim, cx, cy);
+    if (here === M.Flower) return meadowText(sim, cx, cy);
+    return here === M.Water ? pondText(sim, cx, cy) : null;
+}
+
+/** The first thing on a list that there is not enough of yet. */
+const short = (needs: [have: number, want: number, what: string][]) => needs.find(([have, want]) => have < want);
+
+function woodText(sim: Simulation, x: number, y: number): string | null {
+    const wood = sim.habitat.woods.find((w) => w.plots.includes(sim.habitat.plot(x, y)));
+    if (!wood) return null;
+    if (wood.trees < SONGBIRDS) return `Trees. Songbirds want ${SONGBIRDS} pixels of them together, and there are ${wood.trees}`;
+    const { deer, fox } = { deer: sim.wilds.count("deer", wood.plots), fox: sim.wilds.count("fox", wood.plots) };
+    const here = [deer > 0 && "deer", fox > 0 && "a fox"].filter(Boolean).join(" and ");
+    if (here) return `Wood. Home to ${here}`;
+    if (woodReady(wood)) return "Wood. Quiet enough for deer, if it stays that way";
+    const need = short([[wood.quiet, DEER.trees, "pixels of trees away from roads and buildings"], [wood.grazing, DEER.grazing, "pixels of quiet grass beside it"]]);
+    return need ? `Wood. Deer want ${need[1]} ${need[2]}, and there are ${need[0]}` : "Wood";
+}
+
+function meadowText(sim: Simulation, x: number, y: number): string | null {
+    const meadow = sim.habitat.meadows.find((m) => m.plots.includes(sim.habitat.plot(x, y)));
+    if (!meadow) return null;
+    const rabbits = sim.wilds.count("rabbit", meadow.plots);
+    if (rabbits > 0) {
+        const fox = rabbits >= FOX.rabbits && sim.wilds.count("fox") === 0 ? `. A fox would come if there were a wood of ${FOX.trees} pixels nearby` : "";
+        return `Meadow. ${rabbits === 1 ? "1 rabbit lives" : `${rabbits} rabbits live`} here${fox}`;
+    }
+    if (meadowReady(meadow)) return "Meadow. Just right for rabbits, if it is left alone";
+    const need = short([[meadow.flowers, RABBITS.flowers, "pixels of flowers"], [meadow.grass, RABBITS.grass, "pixels of grass"], [meadow.cover, RABBITS.cover, "pixels of trees or hedge to hide in"]]);
+    return need ? `Flowers. Rabbits want ${need[1]} ${need[2]}, and there are ${need[0]}` : null;
+}
+
+function pondText(sim: Simulation, x: number, y: number): string | null {
+    const cell = y * sim.world.w + x;
+    const pond = sim.habitat.ponds.find((p) => p.cells.includes(cell));
+    if (!pond) return null;
+    const ducks = sim.birds.filter((b) => b.kind === "duck" && pond.cells.includes(Math.floor(b.y) * sim.world.w + Math.floor(b.x))).length;
+    if (ducks > 0) return `Pond. ${ducks === 1 ? "1 duck lives" : `${ducks} ducks live`} here`;
+    if (pond.cells.length < DUCKS.water) return `Pond. Ducks want ${DUCKS.water} pixels of water, and there are ${pond.cells.length}`;
+    if (pond.green < DUCKS.green) return "Pond. Ducks want grass or plants most of the way round";
+    if (pond.planted < DUCKS.planted) return "Pond. Ducks want more trees, flowers or hedge along the bank to nest in";
+    return sim.clock.season === 3 ? "Pond. Ducks stay away until spring" : "Pond. Just right for ducks";
+}
+
+/** What the animals at a barn would need to be something better. */
+function farmText(sim: Simulation, barn: number): string {
+    const farm = sim.wildlife.farm(barn);
+    const n = farm?.cells.length ?? 0;
+    const kind = farm ? sim.wildlife.suits(farm) : null;
+    if (!farm || kind === null) return `. Sheep want ${PASTURE.sheep.least} pixels of grass beside it, and there are ${n}`;
+    if (kind === "sheep") return n < PASTURE.cow.least ? `. Cows want ${PASTURE.cow.least} pixels of grass, and there are ${n}` : ". Cows want water near the grass";
+    if (kind === "cow") return farm.fenced ? `. Horses want ${PASTURE.horse.least} pixels of paddock, and there are ${n}` : ". Horses want a paddock fenced all the way round";
+    return "";
 }
 
 function buildingText(sim: Simulation, k: number): string {
@@ -69,7 +130,8 @@ function buildingText(sim: Simulation, k: number): string {
     const [lives, works, home] = [living[k] ?? 0, working[k] ?? 0, inside[k] ?? 0];
     if (b.kind === "barn" && works > 0) {
         const herd = sim.animals.filter((a) => a.barn === b.key);
-        if (herd.length > 0) return `${name}. ${people(works)} ${work(works)} here with ${herd.length} ${ANIMALS[herd[0].kind]}`;
+        if (herd.length > 0) return `${name}. ${people(works)} ${work(works)} here with ${herd.length} ${herd.length === 1 ? herd[0].kind : ANIMALS[herd[0].kind]}${farmText(sim, b.key)}`;
+        return `${name}. ${people(works)} ${work(works)} here${farmText(sim, b.key) || ", and the first horse is on its way"}`;
     }
     if (b.people > 0 && b.jobs === 0) {
         if (lives === 0) return count < limit ? `${name}. Empty, but someone will move in soon` : `${name}. Empty until there is more work or a road out of town`;
