@@ -13,6 +13,8 @@ export type SaveData = {
     year: number;
     /** How many people live there. Older saves leave it out. */
     people?: number;
+    /** How many of each kind of animal live there. Older saves leave it out. */
+    wild?: Record<string, number>;
 };
 
 const KEY = "city-builder/pixels";
@@ -46,7 +48,7 @@ export function decodeRuns(colours: number[], runs: number[], length: number): U
 }
 
 /** Validates untrusted JSON, from storage or an opened file. */
-export function parseSave(text: string, w: number, h: number): { cells: Uint32Array; hour: number; year: number; people: number } | null {
+export function parseSave(text: string, w: number, h: number): { cells: Uint32Array; hour: number; year: number; people: number; wild?: Record<string, number> } | null {
     try {
         const data = JSON.parse(text) as SaveData;
         if (data?.version !== 2 || data.w !== w || data.h !== h || !Array.isArray(data.runs) || !Array.isArray(data.colours)) return null;
@@ -54,14 +56,15 @@ export function parseSave(text: string, w: number, h: number): { cells: Uint32Ar
         if (!cells) return null;
         const wrap = (v: unknown, max: number, fallback: number) =>
             typeof v === "number" && Number.isFinite(v) && v >= 0 ? v % max : fallback;
-        return { cells, hour: wrap(data.hour, 24, 9), year: wrap(data.year, 4, 1.5), people: wrap(data.people, 1e6, Infinity) };
+        const wild = data.wild && typeof data.wild === "object" ? Object.fromEntries(Object.entries(data.wild).map(([kind, n]) => [kind, Math.floor(wrap(n, 1000, 0))])) : undefined;
+        return { cells, hour: wrap(data.hour, 24, 9), year: wrap(data.year, 4, 1.5), people: wrap(data.people, 1e6, Infinity), wild };
     } catch {
         return null;
     }
 }
 
-export function serialise(w: number, h: number, cells: Uint32Array, hour: number, year: number, people: number): string {
-    const data: SaveData = { version: 2, w, h, ...encodeRuns(cells), hour, year, people };
+export function serialise(w: number, h: number, cells: Uint32Array, hour: number, year: number, people: number, wild?: Record<string, number>): string {
+    const data: SaveData = { version: 2, w, h, ...encodeRuns(cells), hour, year, people, wild };
     return JSON.stringify(data);
 }
 
