@@ -1,3 +1,4 @@
+import { Habitat } from "../world/habitat";
 import type { Building, Layout } from "../world/layout";
 import { between, pick } from "../world/random";
 import type { World } from "../world/world";
@@ -8,6 +9,7 @@ import { People, type Resident, type Walker } from "./people";
 import { Airways, type Plane } from "./planes";
 import { Traffic, type Vehicle } from "./traffic";
 import { Wildlife, type Animal, type Bird } from "./wildlife";
+import { Wilds } from "./wilds";
 
 export type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; dust: boolean };
 
@@ -19,7 +21,9 @@ export class Simulation {
     readonly traffic: Traffic;
     readonly airways: Airways;
     readonly harbour: Harbour;
+    readonly habitat: Habitat;
     readonly wildlife: Wildlife;
+    readonly wilds: Wilds;
     puffs: Puff[] = [];
     /** Seconds of simulated time, for animation. */
     time = 0;
@@ -41,7 +45,9 @@ export class Simulation {
         this.traffic = new Traffic(this);
         this.airways = new Airways(this);
         this.harbour = new Harbour(this);
+        this.habitat = new Habitat(world, layout);
         this.wildlife = new Wildlife(this);
+        this.wilds = new Wilds(this, this.habitat);
         this.paths = new PathFinder(world.w, world.h);
         this.worldChanged();
     }
@@ -110,7 +116,9 @@ export class Simulation {
         this.people.worldChanged();
         this.airways.worldChanged();
         this.harbour.worldChanged();
+        this.habitat.update();
         this.wildlife.worldChanged();
+        this.wilds.worldChanged();
     }
 
     /** Removes everything alive, for when a different map is loaded. */
@@ -120,6 +128,7 @@ export class Simulation {
         this.traffic.worldChanged();
         this.harbour.reset();
         this.wildlife.reset();
+        this.wilds.reset();
         this.airways.reset();
         this.puffs = [];
         this.news = [];
@@ -138,6 +147,7 @@ export class Simulation {
         this.harbour.update(dt);
         this.airways.update(dt);
         this.wildlife.update(dt);
+        this.wilds.update(dt);
         this.updateSmoke(dt);
     }
 
@@ -155,6 +165,7 @@ export class Simulation {
         const x = (tile % this.world.w) + Math.random();
         const y = ((tile / this.world.w) | 0) + Math.random();
         this.wildlife.startle(x, y, 9);
+        this.wilds.startle(x, y, 14);
         this.addPuff({ x, y, vx: between(-3, 3), vy: between(-4, -1), age: 0, life: between(0.25, 0.5), size: 1, dust: true });
     }
 
@@ -185,6 +196,7 @@ export class Simulation {
     warmUp(): void {
         const { hour, year } = this.clock;
         this.wildlife.stock();
+        this.wilds.stock();
         for (let k = 0; k < 250; k++) {
             this.update(0.1);
             this.updatePuffs(0.1);

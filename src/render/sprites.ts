@@ -2,6 +2,7 @@ import type { BoatKind } from "../sim/boats";
 import type { PlaneKind } from "../sim/planes";
 import type { VehicleKind } from "../sim/traffic";
 import type { AnimalKind, BirdKind } from "../sim/wildlife";
+import type { WildKind } from "../sim/wilds";
 
 export type Facing = "right" | "down" | "left" | "up";
 export type Sprite = Record<Facing, HTMLCanvasElement>;
@@ -52,9 +53,12 @@ export function vehicle(kind: VehicleKind, colour: number): string[] {
 export const TRACTOR = sprite(["kk.k.", "drgrn", "kk.k."], { k: "#2c2a28", d: "#8a6a4a", r: "#c8372d", g: GLASS, n: "#e2483d" });
 
 /** Each kind of animal, grown and young. */
-export const ANIMALS: Record<AnimalKind, [Sprite, Sprite]> = {
+export const ANIMALS: Record<AnimalKind | WildKind, [Sprite, Sprite]> = {
     sheep: [sprite(["wwk"], { w: "#fbf8ee", k: "#4a4440" }), sprite(["wk"], { w: "#ffffff", k: "#6b625c" })],
     cow: [sprite(["wkwb"], { w: "#f3ede2", k: "#4a3a33", b: "#9a6b4c" }), sprite(["wb"], { w: "#f3ede2", b: "#9a6b4c" })],
+    rabbit: [sprite(["wb"], { w: "#fffaf0", b: "#7d6248" }), sprite(["b"], { b: "#a08466" })],
+    deer: [sprite(["...a", "wbbh"], { a: "#6b4a30", w: "#fff6e6", b: "#a9683a", h: "#8a5230" }), sprite(["wbh"], { w: "#fff6e6", b: "#c48a55", h: "#a9683a" })],
+    fox: [sprite(["wook"], { w: "#fff6e6", o: "#e0702a", k: "#4a2c1c" }), sprite(["ok"], { o: "#e0702a", k: "#4a2c1c" })],
     horse: [sprite(["...h", "tbb."], { h: "#5e3b22", t: "#3a2415", b: "#8a5a35" }), sprite(["bh"], { h: "#6f4829", b: "#a3714a" })],
 };
 

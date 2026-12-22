@@ -5,6 +5,7 @@ import type { Vehicle } from "../sim/traffic";
 import type { Bird } from "../sim/wildlife";
 import { colourOf, formatColour } from "../world/cell";
 import type { Layout } from "../world/layout";
+import { M } from "../world/materials";
 import { fractalNoise, hash } from "../world/random";
 import type { World } from "../world/world";
 import type { Camera } from "./camera";
@@ -144,16 +145,18 @@ export class Scene {
 
         for (const b of sim.boats) this.drawBoat(ctx, v, b, snap);
 
-        for (const a of sim.animals) {
-            if (!seen(v, a.x, a.y, 3)) continue;
-            if (a.indoors) continue;
+        for (const a of [...sim.animals, ...sim.wilds.animals]) {
+            if (a.indoors || !seen(v, a.x, a.y, 3)) continue;
             const kind = S.ANIMALS[a.kind][a.young > 0 ? 1 : 0];
             const img = a.left ? kind.left : kind.right;
             const x = snap(a.x - img.width / 2);
             const y = snap(a.y + 0.5 - img.height);
+            // Under the trees there is only a glimpse of them.
+            ctx.globalAlpha = sim.world.at(Math.floor(a.x), Math.floor(a.y)) === M.Tree ? 0.4 : 1;
             ctx.fillStyle = "rgba(20,40,30,0.25)";
             ctx.fillRect(x, y + img.height, img.width, 0.4);
             ctx.drawImage(img, x, y);
+            ctx.globalAlpha = 1;
         }
 
         // Tractors only come out for a farmer.
